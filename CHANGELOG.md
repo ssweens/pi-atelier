@@ -7,6 +7,7 @@
 - Preserve the original footer's working-directory line (plus extension statuses) with the native footer/prompt mode, while dropping Pi's usage and model stats row; the full native footer returns when Atelier is disabled.
 - Drop the decorative working phrases; the Agent box and footer show plain `Working`/`READY` states with the animated dots.
 - Narrow the default Sidebar width to 40 columns; Auto mode now collapses below 120 columns and reopens at 128, and preferred widths are unchanged.
+- Internal: update development dependencies (Pi 1.7.0, TypeScript 7.0.2, Vitest 5.1.2, Biome 2.6.9, Node types 26) and adopt Pi 1.7.0's types; `npm audit` is clean again. Markdown stays outside Biome formatting.
 
 ## 0.16.0 — 2026-10-15
 

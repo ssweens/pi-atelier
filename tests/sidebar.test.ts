@@ -115,7 +115,7 @@ function activeActivity(): RunActivitySnapshot {
 	};
 }
 
-function contentRows(lines: string[]) {
+function contentRows(lines: readonly string[]) {
 	return lines.map((line) => {
 		const row = stripAnsi(line).slice(2).trimEnd();
 		const title = row.match(/^╭─ [✦✧] ([A-Z]+) ─*╮$/)?.[1];

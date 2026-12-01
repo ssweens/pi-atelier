@@ -60,18 +60,15 @@
 		}
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.4",
-		"@earendil-works/pi-coding-agent": "0.84.0",
-		"@earendil-works/pi-tui": "0.84.0",
-		"@types/node": "24.12.4",
-		"typescript": "5.9.3",
-		"vitest": "4.1.11"
+		"@biomejs/biome": "2.6.9",
+		"@earendil-works/pi-coding-agent": "1.7.0",
+		"@earendil-works/pi-tui": "1.7.0",
+		"@types/node": "26.6.11",
+		"typescript": "7.0.2",
+		"vitest": "5.1.2"
 	},
 	"overrides": {
-		"@earendil-works/pi-coding-agent@0.84.0": {
-			"undici": "8.10.2",
-			"brace-expansion": "5.0.12"
-		}
+		"cross-spawn": "7.1.2"
 	},
 	"engines": {
 		"node": ">=22.19.0"
