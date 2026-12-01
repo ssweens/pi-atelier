@@ -70,6 +70,7 @@ export function harness(
 		getThinkingLevel: vi.fn().mockReturnValue("medium"),
 		getActiveTools: vi.fn().mockReturnValue(["read"]),
 		getAllTools: vi.fn().mockReturnValue([{ name: "read" }]),
+		getCommands: vi.fn().mockReturnValue([]),
 	};
 
 	const ctx = {
@@ -78,6 +79,7 @@ export function harness(
 		isProjectTrusted: vi.fn().mockReturnValue(false),
 		isIdle: vi.fn().mockReturnValue(true),
 		getContextUsage: vi.fn().mockReturnValue({ tokens: 10, contextWindow: 100, percent: 10 }),
+		getSystemPrompt: vi.fn().mockReturnValue(""),
 		model: undefined,
 		modelRegistry: { isUsingOAuth: vi.fn().mockReturnValue(false) },
 		sessionManager: {

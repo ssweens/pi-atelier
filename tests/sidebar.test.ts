@@ -4,6 +4,7 @@ import { fakeTui, overlayHost } from "./helpers/overlay-host.js";
 import { settleMicrotasks } from "./helpers/async.js";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PALETTE_RGB } from "../src/palette.js";
 import { EMPTY_RUN_ACTIVITY, type RunActivitySnapshot } from "../src/run-activity.js";
 import {
 	buildSidebarSnapshot,
@@ -146,6 +147,60 @@ function renderRows(
 const flushOverlay = settleMicrotasks;
 
 describe("sidebar snapshot and layout", () => {
+	it("adds plan usage meters to the Agent panel and drops them before its required rows", () => {
+		const now = Date.parse("2026-12-01T12:00:00Z");
+		const value = {
+			...snapshot(),
+			subscriptionUsage: {
+				windows: [
+					{ label: "Session", usedPercent: 12 },
+					{ label: "Weekly", usedPercent: 92, resetsAt: now + 50 * 3_600_000 },
+				],
+			},
+		};
+		const rows = renderRows(value, { color: false, now });
+		const agent = rows.slice(rows.indexOf("AGENT"), rows.indexOf("ACTIVITY"));
+		expect(agent.at(-4)).toMatch(/^Session █+[▏▎▍▌▋▊▉]?░+ 12%$/);
+		expect(agent.at(-3)).toMatch(/^Weekly █+[▏▎▍▌▋▊▉]?░+ 92% · 2d$/);
+		const colored = renderSidebarLines(value, DEFAULT_CONFIG, theme, 44, 60, { now }).join("\n");
+		expect(colored).toContain(`\u001b[38;2;${PALETTE_RGB.error.join(";")}m92% · 2d`);
+		const short = renderRows(value, { color: false, now, height: 12 });
+		expect(short).toContain("AGENT");
+		expect(short.join("\n")).not.toContain("Weekly");
+	});
+
+	it("shows the Skills panel only when skills are loaded", () => {
+		const skills = {
+			loaded: 74,
+			recent: ["deslop", "huddle"],
+			definitionTokens: 8_000,
+			modesInstalled: false,
+		};
+		expect(renderRows({ ...snapshot(), skills: { ...skills, loaded: 0 } }, { color: false })).not.toContain(
+			"SKILLS",
+		);
+		const rows = renderRows({ ...snapshot(), skills }, { color: false });
+		const panel = rows.slice(rows.indexOf("SKILLS"), rows.indexOf("WORKSPACE"));
+		expect(panel.map((row) => row.replace(/\s+/g, " "))).toEqual([
+			"SKILLS",
+			"Loaded 74",
+			"In context 2.0% · ~8.0k tokens",
+			"Recent deslop",
+			" huddle",
+			"",
+			"",
+		]);
+		const withModes = { ...skills, recent: [], modesInstalled: true };
+		const off = renderRows({ ...snapshot(), skills: withModes }, { color: false }).join("\n");
+		expect(off).toMatch(/Mode\s+None/);
+		expect(off).toMatch(/Recent\s+—/);
+		expect(
+			renderRows({ ...snapshot(), skills: withModes, skillModes: ["iterate-mode"] }, { color: false }).join(
+				"\n",
+			),
+		).toMatch(/Mode\s+iterate-mode/);
+	});
+
 	it("composes visible panels in persisted order and keeps unavailable entries out of rendering", () => {
 		const ordered = {
 			...DEFAULT_CONFIG,

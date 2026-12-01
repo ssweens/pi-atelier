@@ -38,9 +38,11 @@ function fakeContext(entries: unknown[] = [assistant]) {
 		model: { id: "model", provider: "provider", reasoning: true },
 		modelRegistry: { isUsingOAuth: vi.fn().mockReturnValue(true) },
 		getContextUsage: vi.fn().mockReturnValue({ tokens: 1_000, contextWindow: 10_000, percent: 10 }),
+		getSystemPrompt: vi.fn().mockReturnValue(""),
 		isProjectTrusted: vi.fn().mockReturnValue(true),
 		sessionManager: {
 			getEntries: vi.fn().mockReturnValue(entries),
+			getBranch: vi.fn().mockReturnValue(entries),
 			getSessionFile: vi.fn().mockReturnValue(undefined),
 			getSessionId: vi.fn().mockReturnValue("session"),
 		},
@@ -54,7 +56,12 @@ function buildRuntime(
 	const displayLayers = overrides.displayLayers ?? {};
 	return disposeAfterTest(
 		new AtelierRuntime({
-			pi: { events: { on: vi.fn(() => () => undefined) }, getThinkingLevel: vi.fn(() => "medium") } as never,
+			pi: {
+				events: { on: vi.fn(() => () => undefined) },
+				getThinkingLevel: vi.fn(() => "medium"),
+				getCommands: vi.fn(() => []),
+				exec: vi.fn().mockResolvedValue({ stdout: "", stderr: "", code: 1, killed: false }),
+			} as never,
 			ctx: ctx as never,
 			config: DEFAULT_CONFIG,
 			displayProvenance: resolveDisplayLayers(displayLayers).provenance,
@@ -305,5 +312,40 @@ describe("AtelierRuntime", () => {
 		expect(runtime.getState()).toMatchObject({ activity: "working" });
 		expect(runtime.getConfig().preset).toBe("minimal");
 		expect(requestRender).toHaveBeenCalledTimes(4);
+	});
+
+	it("reads plan usage for a subscription provider and drops it when the provider changes", async () => {
+		const ctx = fakeContext();
+		ctx.model = { id: "model", provider: "anthropic", reasoning: true };
+		const usage = [{ provider: "claude", usage: { secondary: { usedPercent: 38 } } }];
+		const exec = vi
+			.fn()
+			.mockResolvedValue({ stdout: JSON.stringify(usage), stderr: "", code: 0, killed: false });
+		const pi = {
+			events: { on: vi.fn(() => () => undefined) },
+			getThinkingLevel: vi.fn(() => "medium"),
+			getCommands: vi.fn(() => [
+				{ name: "skill:deslop", source: "skill", sourceInfo: { path: "/s/deslop" } },
+			]),
+			exec,
+		};
+		const runtime = buildRuntime({ pi: pi as never }, ctx);
+		await vi.waitFor(() =>
+			expect(runtime.getState().subscriptionUsage).toEqual({
+				windows: [{ label: "Weekly", usedPercent: 38 }],
+			}),
+		);
+		expect(runtime.getState().skills).toMatchObject({ loaded: 1, modesInstalled: false });
+		expect(exec).toHaveBeenCalledWith("codexbar", expect.arrayContaining(["claude"]), expect.anything());
+
+		// A second refresh inside the interval reuses the reading.
+		runtime.refreshUsage();
+		expect(exec).toHaveBeenCalledOnce();
+		expect(runtime.getState().subscriptionUsage).toBeDefined();
+
+		ctx.modelRegistry.isUsingOAuth.mockReturnValue(false);
+		runtime.refreshUsage();
+		expect(runtime.getState().subscriptionUsage).toBeUndefined();
+		expect(exec).toHaveBeenCalledOnce();
 	});
 });

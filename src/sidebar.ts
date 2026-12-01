@@ -40,6 +40,7 @@ export interface SidebarSnapshotInput {
 	runActivity?: RunActivitySnapshot;
 	todos?: readonly NormalizedTodo[];
 	sidebarPanels?: readonly SidebarPanelData[];
+	skillModes?: readonly string[];
 }
 
 export interface SidebarSnapshot extends AtelierState {
@@ -54,6 +55,8 @@ export interface SidebarSnapshot extends AtelierState {
 	runActivity: RunActivitySnapshot;
 	todos: readonly NormalizedTodo[];
 	sidebarPanels: readonly SidebarPanelData[];
+	/** Active pi-skill-modes modes; shown only when that extension is installed. */
+	skillModes: readonly string[];
 }
 
 function workspacePulseData(pulse: WorkspacePulseState): WorkspacePulseData | undefined {
@@ -78,6 +81,7 @@ export function buildSidebarSnapshot(input: SidebarSnapshotInput): SidebarSnapsh
 		runActivity: input.runActivity ?? EMPTY_RUN_ACTIVITY,
 		todos: input.todos ?? [],
 		sidebarPanels: input.sidebarPanels ?? [],
+		skillModes: input.skillModes ?? [],
 	};
 }
 
@@ -182,6 +186,60 @@ function agentRows(
 			knownModel && snapshot.metrics.subscription ? "ready" : "muted",
 		),
 	];
+}
+
+/** A coarse time until reset: minutes, then hours, then days. */
+function formatCountdown(milliseconds: number): string {
+	const minutes = Math.max(0, Math.round(milliseconds / 60_000));
+	if (minutes < 60) return `${minutes}m`;
+	if (minutes < 48 * 60) return `${Math.round(minutes / 60)}h`;
+	return `${Math.round(minutes / (24 * 60))}d`;
+}
+
+/** One meter per plan window: share used, then the time until it resets. */
+function subscriptionRows(
+	snapshot: SidebarSnapshot,
+	width: number,
+	palette: AtelierPalette,
+	now: number,
+): string[] {
+	return (snapshot.subscriptionUsage?.windows ?? []).map((window) => {
+		const used = `${Math.round(window.usedPercent)}%`;
+		return labeledRow(
+			window.label,
+			window.resetsAt === undefined ? used : `${used} · ${formatCountdown(window.resetsAt - now)}`,
+			width,
+			palette,
+			window.usedPercent >= 90 ? "error" : window.usedPercent >= 75 ? "warning" : "ready",
+			"muted",
+			window.usedPercent / 100,
+		);
+	});
+}
+
+function skillsRows(
+	snapshot: SidebarSnapshot,
+	width: number,
+	palette: AtelierPalette,
+): { core: string[]; recent: string[] } {
+	const skills = snapshot.skills;
+	if (!skills?.loaded) return { core: [], recent: [] };
+	const tokens = `~${formatTokens(skills.definitionTokens)} tokens`;
+	const window = snapshot.metrics.contextWindow;
+	const share = window > 0 ? `${((skills.definitionTokens / window) * 100).toFixed(1)}% · ${tokens}` : tokens;
+	const modes = snapshot.skillModes.join(", ");
+	return {
+		core: [
+			labeledRow("Loaded", formatTokens(skills.loaded), width, palette),
+			...(skills.modesInstalled
+				? [labeledRow("Mode", modes || "None", width, palette, modes ? "accent" : "dim")]
+				: []),
+			labeledRow("In context", share, width, palette, "muted"),
+		],
+		recent: skills.recent.length
+			? skills.recent.map((name, index) => labeledRow(index === 0 ? "Recent" : "", name, width, palette))
+			: [labeledRow("Recent", PLACEHOLDER, width, palette, "dim")],
+	};
 }
 
 /** nf-oct-git_branch, matching the footer's Git icon. */
@@ -519,6 +577,8 @@ const DROP_RANK = {
 	toolsStatus: 10,
 	subagents: 18,
 	usage: 20,
+	skillsRecent: 21,
+	skills: 22,
 	contributed: 25,
 	workspace: 30,
 	olderRecentTool: 50,
@@ -526,6 +586,7 @@ const DROP_RANK = {
 	latestRecentTool: 70,
 	activeTool: 75,
 	alerts: 80,
+	subscription: 85,
 	todos: 90,
 	required: Number.POSITIVE_INFINITY,
 } as const;
@@ -700,22 +761,31 @@ export function renderSidebarLines(
 	const panelWidth = Math.max(0, contentWidth - 4);
 	const alerts = statusAlerts(snapshot);
 	const builtinPanels: Record<BuiltinSidebarPanelId, () => SidebarGroup[]> = {
-		agent: () => [
-			{
-				name: "agent",
-				panel: {
-					id: "agent",
-					title: "AGENT",
-					role: snapshot.activity,
-					jewel:
-						snapshot.activity === "working" && Math.floor(now / SIDEBAR_ANIMATION_INTERVAL_MS) % 2 === 1
-							? "✧"
-							: "✦",
+		agent: () => {
+			const panel: PanelChrome = {
+				id: "agent",
+				title: "AGENT",
+				role: snapshot.activity,
+				jewel:
+					snapshot.activity === "working" && Math.floor(now / SIDEBAR_ANIMATION_INTERVAL_MS) % 2 === 1
+						? "✧"
+						: "✦",
+			};
+			return [
+				{
+					name: "agent",
+					panel,
+					rows: agentRows(snapshot, panelWidth, palette, theme),
+					dropRank: DROP_RANK.required,
 				},
-				rows: agentRows(snapshot, panelWidth, palette, theme),
-				dropRank: DROP_RANK.required,
-			},
-		],
+				{
+					name: "agentSubscription",
+					panel,
+					rows: subscriptionRows(snapshot, panelWidth, palette, now),
+					dropRank: DROP_RANK.subscription,
+				},
+			];
+		},
 		activity: () =>
 			activityGroups(snapshot, panelWidth, palette, now, {
 				id: "activity",
@@ -754,6 +824,14 @@ export function renderSidebarLines(
 				dropRank: DROP_RANK.required,
 			},
 		],
+		skills: () => {
+			const panel = { id: "skills", title: "SKILLS", role: "accent" } as const;
+			const { core, recent } = skillsRows(snapshot, panelWidth, palette);
+			return [
+				{ name: "skills", panel, rows: core, dropRank: DROP_RANK.skills },
+				{ name: "skillsRecent", panel, rows: recent, dropRank: DROP_RANK.skillsRecent },
+			];
+		},
 		workspace: () => {
 			const panel = { id: "workspace", title: "WORKSPACE", role: "accent" } as const;
 			const pulseData = workspacePulseData(snapshot.workspacePulse);

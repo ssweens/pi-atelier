@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show subscription plan usage in the Agent box: one progress bar per rate-limit window (used share and time until reset), read from the [CodexBar](https://github.com/steipete/CodexBar) CLI when it is installed and the current provider bills by subscription.
+- Add a Skills Sidebar panel: loaded skill count, the active [pi-skill-modes](https://github.com/ssweens/pi-skill-modes) mode when that extension is installed, the share of the context window taken by skill definitions, and the three most recently used skills. Existing layouts gain the panel at the end; it is hidden while no skills are loaded.
 - Preserve the original footer's working-directory line (plus extension statuses) with the native footer/prompt mode, while dropping Pi's usage and model stats row; the full native footer returns when Atelier is disabled.
 - Drop the decorative working phrases; the Agent box and footer show plain `Working`/`READY` states with the animated dots.
 - Narrow the default Sidebar width to 40 columns; Auto mode now collapses below 120 columns and reopens at 128, and preferred widths are unchanged.

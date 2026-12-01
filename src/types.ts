@@ -1,6 +1,8 @@
 import type { DENSITIES, PRODUCT_SEGMENT_ORDER, TEMPLATE_NAMES } from "./display.js";
 import type { BUILTIN_SIDEBAR_PANEL_IDS } from "./sidebar-panels.js";
+import type { SkillsSnapshot } from "./skills.js";
 import type { SubagentUsageSnapshot } from "./subagent-usage.js";
+import type { SubscriptionUsage } from "./subscription-usage.js";
 import type { WorkspacePulseData } from "./workspace-pulse.js";
 
 export type TemplateName = (typeof TEMPLATE_NAMES)[number];
@@ -115,6 +117,9 @@ export interface AtelierState {
 	workspacePulse: WorkspacePulseState;
 	metrics: AtelierMetrics;
 	subagentUsage?: SubagentUsageSnapshot;
+	/** Plan rate-limit windows reported by the CodexBar CLI for the current subscription provider. */
+	subscriptionUsage?: SubscriptionUsage;
+	skills?: SkillsSnapshot;
 	extensionStatuses: readonly string[];
 }
 

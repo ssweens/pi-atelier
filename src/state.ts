@@ -3,6 +3,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { resolveDisplayLayers } from "./config.js";
 import { cloneLayout } from "./display.js";
 import { aggregateMetrics, type UsageMessage } from "./metrics.js";
+import { readSkillsSnapshot } from "./skills.js";
+import { codexbarProvider, readSubscriptionUsage } from "./subscription-usage.js";
 import {
 	emptySubagentUsage,
 	isSubagentUsageEventForSession,
@@ -30,6 +32,8 @@ import {
 } from "./workspace-pulse.js";
 
 const SESSION_DISPLAY_OVERRIDE_KEYS = ["preset", "density", "segmentLayout"] as const;
+/** CodexBar queries the provider's account API, so plan usage is re-read at most this often. */
+const SUBSCRIPTION_USAGE_MIN_INTERVAL_MS = 60_000;
 
 export interface RuntimeDependencies {
 	pi: ExtensionAPI;
@@ -82,6 +86,10 @@ export class AtelierRuntime {
 	#subagentEntries: readonly unknown[] = [];
 	#subagentAbort = new AbortController();
 	#subagentUnsubscribe: (() => void) | undefined;
+	readonly #subscriptionAbort = new AbortController();
+	#subscriptionProvider: string | undefined;
+	#subscriptionReadAt = 0;
+	#subscriptionRefresh: Promise<void> | undefined;
 
 	constructor(dependencies: RuntimeDependencies) {
 		this.#pi = dependencies.pi;
@@ -284,10 +292,21 @@ export class AtelierRuntime {
 		const model = this.#ctx.model;
 		const context = this.#ctx.getContextUsage();
 		const subscription = model ? this.#ctx.modelRegistry.isUsingOAuth(model) : false;
-		const { modelId: _modelId, provider: _provider, ...stateWithoutModel } = this.#state;
+		const subscriptionProvider = subscription ? codexbarProvider(model?.provider) : undefined;
+		const { modelId: _modelId, provider: _provider, subscriptionUsage, ...stateWithoutModel } = this.#state;
 		this.#state = {
 			...stateWithoutModel,
 			...(model ? { modelId: model.id, provider: model.provider } : {}),
+			// Plan usage belongs to one provider's account; it never carries over to another.
+			...(subscriptionUsage && subscriptionProvider === this.#subscriptionProvider
+				? { subscriptionUsage }
+				: {}),
+			skills: readSkillsSnapshot({
+				commands: this.#pi.getCommands(),
+				branch: this.#ctx.sessionManager.getBranch(),
+				systemPrompt: this.#ctx.getSystemPrompt(),
+				...(model ? { modelId: model.id } : {}),
+			}),
 			thinkingLevel: this.#pi.getThinkingLevel(),
 			metrics: aggregateMetrics(messages, {
 				subscription,
@@ -296,7 +315,35 @@ export class AtelierRuntime {
 			}),
 		};
 		this.#invalidate();
+		this.#refreshSubscriptionUsage(subscriptionProvider);
 		void this.refreshSubagentUsage(entries);
+	}
+
+	/** One CodexBar read at a time; a failed read keeps the last plan usage for the same provider. */
+	#refreshSubscriptionUsage(provider: string | undefined): void {
+		if (provider !== this.#subscriptionProvider) {
+			this.#subscriptionProvider = provider;
+			this.#subscriptionReadAt = 0;
+		}
+		if (
+			!provider ||
+			this.#subscriptionRefresh ||
+			Date.now() - this.#subscriptionReadAt < SUBSCRIPTION_USAGE_MIN_INTERVAL_MS
+		)
+			return;
+		this.#subscriptionReadAt = Date.now();
+		this.#subscriptionRefresh = readSubscriptionUsage(
+			(command, args, options) => this.#pi.exec(command, args, options),
+			provider,
+			this.#subscriptionAbort.signal,
+		)
+			.then((subscriptionUsage) => {
+				if (this.#disposed || !subscriptionUsage || provider !== this.#subscriptionProvider) return;
+				this.#replaceState({ ...this.#state, subscriptionUsage });
+			})
+			.finally(() => {
+				this.#subscriptionRefresh = undefined;
+			});
 	}
 
 	#subagentSessionIdentity(): { sessionFile?: string; sessionId?: string } {
@@ -399,6 +446,7 @@ export class AtelierRuntime {
 	 */
 	dispose(): void {
 		this.#disposed = true;
+		this.#subscriptionAbort.abort();
 		this.#subagentAbort.abort();
 		clearTimeout(this.#subagentRefreshTimer);
 		this.#subagentRefreshTimer = undefined;

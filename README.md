@@ -85,6 +85,8 @@ Open `/atelier` or press **F6** to change display settings, control the sidebar,
 - Showing or hiding is independent of the mode. A manually hidden sidebar stays hidden when the terminal grows.
 - The preferred width survives terminal resizes and mode changes.
 - Mode, width, and visibility are session-scoped. The startup visibility preference is set in Settings.
+- The Agent panel adds a usage bar per subscription rate-limit window when the [CodexBar](https://github.com/steipete/CodexBar) CLI (`codexbar`) is on `PATH` and the current provider bills by subscription. Readings refresh after a turn, at most once a minute.
+- The Skills panel lists the loaded skill count, the estimated share of the context window used by skill definitions (characters ÷ a per-model-family ratio, not a tokenizer), and the three most recently used skills. With [pi-skill-modes](https://github.com/ssweens/pi-skill-modes) installed it also shows the active mode.
 - The TODO panel supports Pi `todo` results and the optional `@juicesharp/rpiv-todo` extension. Hidden TODO results keep their full output.
 
 ### Status rail presets

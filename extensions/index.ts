@@ -33,6 +33,7 @@ import {
 	type SidebarPanelData,
 	type SidebarPanelRegistry,
 } from "../src/sidebar-panels.js";
+import { activeSkillModes } from "../src/skills.js";
 import { AtelierRuntime, createInertAtelierState } from "../src/state.js";
 import { emptySubagentUsage } from "../src/subagent-usage.js";
 import { errorMessage, isColorEnabled, isRecord, sanitizeInline } from "../src/text.js";
@@ -207,12 +208,16 @@ export default function atelierExtension(
 		const sessionName = ctx.sessionManager.getSessionName();
 		const sessionFile = ctx.sessionManager.getSessionFile();
 		const activeTools = pi.getActiveTools();
+		const state = runtime.getState();
+		const branch = ctx.sessionManager.getBranch();
 		return buildSidebarSnapshot({
-			state: { ...runtime.getState(), extensionStatuses: targetSession.extensionStatuses },
+			state: { ...state, extensionStatuses: targetSession.extensionStatuses },
 			cwd: ctx.cwd,
 			...(sessionName ? { sessionName } : {}),
 			...(sessionFile ? { sessionFile } : {}),
-			branchEntryCount: ctx.sessionManager.getBranch().length,
+			branchEntryCount: branch.length,
+			// Read per render: a mode switch appends its state entry without starting a turn.
+			...(state.skills?.modesInstalled ? { skillModes: activeSkillModes(branch) } : {}),
 			activeToolCount: activeTools.length,
 			availableToolCount: pi.getAllTools().length,
 			activeToolNames: activeTools,
@@ -907,7 +912,7 @@ export default function atelierExtension(
 		const current = getActiveSession(ctx);
 		if (!enabled || !current) return;
 		current.todos = reconstructTodos(ctx);
-		void current.runtime.refreshSubagentUsage();
+		current.runtime.refreshUsage();
 		requestAllRenders(current);
 	});
 	pi.on("agent_start", (_event, ctx) => {
