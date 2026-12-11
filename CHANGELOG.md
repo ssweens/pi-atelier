@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix Pi suspending at startup (no keystrokes reach the terminal) when CodexBar is installed: the CodexBar CLI starts an interactive login shell, which took the terminal's foreground from Pi. Atelier now runs `codexbar` detached, in its own session with no controlling terminal.
 - Show subscription plan usage in the Agent box: one progress bar per rate-limit window (used share and time until reset), read from the [CodexBar](https://github.com/steipete/CodexBar) CLI when it is installed and the current provider bills by subscription.
 - Add a Skills Sidebar panel: loaded skill count, the active [pi-skill-modes](https://github.com/ssweens/pi-skill-modes) mode when that extension is installed, the share of the context window taken by skill definitions, and the three most recently used skills. Existing layouts gain the panel at the end; it is hidden while no skills are loaded.
 - Preserve the original footer's working-directory line (plus extension statuses) with the native footer/prompt mode, while dropping Pi's usage and model stats row; the full native footer returns when Atelier is disabled.

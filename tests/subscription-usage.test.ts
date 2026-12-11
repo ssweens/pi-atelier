@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { codexbarProvider, parseCodexbarUsage, readSubscriptionUsage } from "../src/subscription-usage.js";
+import {
+	codexbarProvider,
+	execDetached,
+	parseCodexbarUsage,
+	readSubscriptionUsage,
+} from "../src/subscription-usage.js";
 
 const claude = JSON.stringify([
 	{
@@ -60,5 +65,38 @@ describe("subscription usage", () => {
 				signal,
 			),
 		).resolves.toBeUndefined();
+	});
+});
+
+describe("execDetached", () => {
+	const signal = new AbortController().signal;
+
+	it("returns the command's output and exit code", async () => {
+		const result = await execDetached(
+			process.execPath,
+			["-e", "process.stdout.write('ok'); process.exit(3)"],
+			{
+				signal,
+				timeout: 10_000,
+			},
+		);
+		expect(result).toMatchObject({ stdout: "ok", code: 3, killed: false });
+	});
+
+	it("runs the child as its own process group leader, so it cannot take Pi's terminal", async () => {
+		const result = await execDetached("/bin/sh", ["-c", 'echo "$$ $(ps -o pgid= -p $$)"'], {
+			signal,
+			timeout: 10_000,
+		});
+		const [pid, pgid] = result.stdout.trim().split(/\s+/);
+		expect(pgid).toBe(pid);
+	});
+
+	it("kills the child when the timeout expires", async () => {
+		const result = await execDetached(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], {
+			signal,
+			timeout: 50,
+		});
+		expect(result.killed).toBe(true);
 	});
 });

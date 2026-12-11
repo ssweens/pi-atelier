@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import type { ExecResult } from "@earendil-works/pi-coding-agent";
 import { isRecord, sanitizeInline } from "./text.js";
 
@@ -20,6 +21,48 @@ export type SubscriptionUsageExec = (
 ) => Promise<ExecResult>;
 
 const CODEXBAR_TIMEOUT_MS = 15_000;
+
+/**
+ * Runs a command in its own session, with no controlling terminal.
+ *
+ * `pi.exec` children share Pi's terminal. The CodexBar CLI starts an interactive
+ * login shell (`zsh -l -i -c`) to read PATH, and that shell takes the terminal's
+ * foreground process group. Pi is then a background job, and macOS stops it with
+ * SIGTTIN on its next keystroke read. A new session cannot take the terminal.
+ */
+export const execDetached: SubscriptionUsageExec = (command, args, { signal, timeout }) =>
+	new Promise((resolve, reject) => {
+		const child = spawn(command, args, { detached: true, stdio: ["ignore", "pipe", "pipe"] });
+		let stdout = "";
+		let stderr = "";
+		let killed = false;
+		const kill = () => {
+			if (killed || child.pid === undefined) return;
+			killed = true;
+			try {
+				process.kill(-child.pid, "SIGKILL");
+			} catch {
+				// The process group has already exited.
+			}
+		};
+		const timer = setTimeout(kill, timeout);
+		signal.addEventListener("abort", kill, { once: true });
+		child.stdout.setEncoding("utf8").on("data", (chunk: string) => (stdout += chunk));
+		child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+		const finish = () => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", kill);
+		};
+		child.on("error", (error) => {
+			finish();
+			reject(error);
+		});
+		child.on("close", (code) => {
+			finish();
+			resolve({ stdout, stderr, code: code ?? 1, killed, truncated: false });
+		});
+		if (signal.aborted) kill();
+	});
 const WINDOW_SLOTS = ["primary", "secondary", "tertiary"] as const;
 const SLOT_LABEL = { primary: "Session", secondary: "Weekly", tertiary: "Extra" } as const;
 /** Pi provider IDs whose CodexBar name differs; other IDs are passed through unchanged. */

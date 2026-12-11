@@ -64,6 +64,7 @@ function buildRuntime(
 			} as never,
 			ctx: ctx as never,
 			config: DEFAULT_CONFIG,
+			subscriptionExec: vi.fn().mockResolvedValue({ stdout: "", stderr: "", code: 1, killed: false }),
 			displayProvenance: resolveDisplayLayers(displayLayers).provenance,
 			autoCompact: null,
 			requestRender: vi.fn(),
@@ -327,9 +328,8 @@ describe("AtelierRuntime", () => {
 			getCommands: vi.fn(() => [
 				{ name: "skill:deslop", source: "skill", sourceInfo: { path: "/s/deslop" } },
 			]),
-			exec,
 		};
-		const runtime = buildRuntime({ pi: pi as never }, ctx);
+		const runtime = buildRuntime({ pi: pi as never, subscriptionExec: exec }, ctx);
 		await vi.waitFor(() =>
 			expect(runtime.getState().subscriptionUsage).toEqual({
 				windows: [{ label: "Weekly", usedPercent: 38 }],

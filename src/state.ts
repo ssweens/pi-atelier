@@ -4,7 +4,12 @@ import { resolveDisplayLayers } from "./config.js";
 import { cloneLayout } from "./display.js";
 import { aggregateMetrics, type UsageMessage } from "./metrics.js";
 import { readSkillsSnapshot } from "./skills.js";
-import { codexbarProvider, readSubscriptionUsage } from "./subscription-usage.js";
+import {
+	codexbarProvider,
+	execDetached,
+	readSubscriptionUsage,
+	type SubscriptionUsageExec,
+} from "./subscription-usage.js";
 import {
 	emptySubagentUsage,
 	isSubagentUsageEventForSession,
@@ -45,6 +50,8 @@ export interface RuntimeDependencies {
 	enabled?: boolean;
 	requestRender(): void;
 	inspectWorkspace?(signal: AbortSignal): Promise<WorkspacePulseInspection>;
+	/** Runs the CodexBar CLI; defaults to a detached child so it cannot take Pi's terminal. */
+	subscriptionExec?: SubscriptionUsageExec;
 }
 
 /** State with no branch, workspace data, context, or usage history. */
@@ -72,6 +79,7 @@ export class AtelierRuntime {
 	readonly #ctx: ExtensionContext;
 	readonly #autoCompact: boolean | null;
 	readonly #requestRender: () => void;
+	readonly #subscriptionExec: SubscriptionUsageExec;
 	readonly #workspacePulseRefresh: WorkspacePulseRefresh;
 	#config: AtelierConfig;
 	#displayLayers: DisplayLayerState;
@@ -100,6 +108,7 @@ export class AtelierRuntime {
 		this.#autoCompact = dependencies.autoCompact;
 		this.#enabled = dependencies.enabled ?? true;
 		this.#requestRender = dependencies.requestRender;
+		this.#subscriptionExec = dependencies.subscriptionExec ?? execDetached;
 		const inspectWorkspace = async (signal: AbortSignal): Promise<WorkspacePulseInspection> => {
 			if (!this.#isLiveAndTrusted()) return { kind: "unavailable" };
 			return dependencies.inspectWorkspace
@@ -333,7 +342,7 @@ export class AtelierRuntime {
 			return;
 		this.#subscriptionReadAt = Date.now();
 		this.#subscriptionRefresh = readSubscriptionUsage(
-			(command, args, options) => this.#pi.exec(command, args, options),
+			this.#subscriptionExec,
 			provider,
 			this.#subscriptionAbort.signal,
 		)
