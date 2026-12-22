@@ -34,9 +34,7 @@ export interface WorkspacePulseData {
 }
 
 export type WorkspacePulseInspection =
-	| ({ kind: "available" } & WorkspacePulseData)
-	| { kind: "not-repo" }
-	| { kind: "unavailable" };
+	({ kind: "available" } & WorkspacePulseData) | { kind: "not-repo" } | { kind: "unavailable" };
 
 type WorkspacePulseExec = (command: string, args: string[], options?: ExecOptions) => Promise<ExecResult>;
 

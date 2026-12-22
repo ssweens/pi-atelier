@@ -146,9 +146,7 @@ export interface SidebarPanelDiscoveryEvent {
 }
 
 export type SidebarPanelEvent =
-	| SidebarPanelRegisterEvent
-	| SidebarPanelUnregisterEvent
-	| SidebarPanelDiscoveryEvent;
+	SidebarPanelRegisterEvent | SidebarPanelUnregisterEvent | SidebarPanelDiscoveryEvent;
 
 export interface SidebarPanelEventTransport {
 	on(channel: string, handler: (data: unknown) => void): () => void;
