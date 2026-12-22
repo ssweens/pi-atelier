@@ -20,6 +20,7 @@ import type { AtelierEditor } from "../src/editor.js";
 import type { AtelierFooterComponent } from "../src/footer.js";
 import type { OverlayLifetime } from "../src/overlay-lifecycle.js";
 import { createRunActivityTracker, type RunActivityTracker } from "../src/run-activity.js";
+import { countSwears, reconstructSessionDetails, type SessionDetails } from "../src/session-details.js";
 import type { SidebarPanelSetting } from "../src/settings-workspace.js";
 import {
 	buildSidebarSnapshot,
@@ -109,6 +110,7 @@ interface ActiveSession {
 	askUserBlocked: boolean;
 	inputRequestSequence: number;
 	todos: NormalizedTodo[];
+	sessionDetails: SessionDetails;
 	requestFooterRender: () => void;
 	extensionStatuses: readonly string[];
 }
@@ -194,6 +196,25 @@ export default function atelierExtension(
 		targetSession.sidebar.requestRender();
 	}
 
+	const NO_STATUSES: readonly string[] = [];
+
+	/** Texts ordered by status key, so rows keep their place when an extension clears and re-sets one. */
+	function sortedStatusTexts(statuses: ReadonlyMap<string, string>): string[] {
+		return Array.from(statuses.entries())
+			.sort(([left], [right]) => left.localeCompare(right))
+			.map(([, text]) => text);
+	}
+
+	/** The sidebar STATUS panel lists the statuses, so the footer leaves them out. */
+	function statusesShownInSidebar(targetSession: ActiveSession): boolean {
+		return (
+			targetSession.sidebar.isVisible() &&
+			targetSession.runtime
+				.getConfig()
+				.sidebarPanelLayout.some((entry) => entry.id === "statuses" && entry.visible)
+		);
+	}
+
 	function getSidebarSnapshot(targetSession: ActiveSession): SidebarSnapshot {
 		if (!enabled || activeSession !== targetSession) {
 			return buildSidebarSnapshot({
@@ -224,6 +245,7 @@ export default function atelierExtension(
 			runActivity: runActivity.getSnapshot(),
 			todos: targetSession.todos,
 			sidebarPanels: panelRegistry.getAvailable(),
+			sessionDetails: targetSession.sessionDetails,
 		});
 	}
 
@@ -486,11 +508,11 @@ export default function atelierExtension(
 					if (sessionName) line += ` • ${sessionName}`;
 					const dimLine = theme.fg("dim", sanitizeInline(line));
 					const rows = [truncateToWidth(dimLine, width, theme.fg("dim", "..."))];
-					const statuses = footerData.getExtensionStatuses();
-					if (statuses.size > 0) {
-						const statusLine = Array.from(statuses.entries())
-							.sort(([left], [right]) => left.localeCompare(right))
-							.map(([, text]) =>
+					const statuses = sortedStatusTexts(footerData.getExtensionStatuses());
+					updateExtensionStatuses(currentSession, statuses);
+					if (statuses.length > 0 && !statusesShownInSidebar(currentSession)) {
+						const statusLine = statuses
+							.map((text) =>
 								text
 									.replace(/[\r\n\t]/g, " ")
 									.replace(/ +/g, " ")
@@ -554,14 +576,16 @@ export default function atelierExtension(
 					const currentSession = getCurrentSession();
 					if (!currentSession) return retiredState;
 					const branch = footerData.getGitBranch();
-					updateExtensionStatuses(currentSession, Array.from(footerData.getExtensionStatuses().values()));
+					updateExtensionStatuses(currentSession, sortedStatusTexts(footerData.getExtensionStatuses()));
 					const performance = currentSession.runActivity.getSnapshot().performance;
 					return {
 						...currentSession.runtime.getState(),
 						workspaceLabel: basename(currentSession.ctx.cwd),
 						...(branch ? { branch } : {}),
 						...(performance ? { performance } : {}),
-						extensionStatuses: currentSession.extensionStatuses,
+						extensionStatuses: statusesShownInSidebar(currentSession)
+							? NO_STATUSES
+							: currentSession.extensionStatuses,
 					};
 				},
 				getConfig: () => getCurrentSession()?.runtime.getConfig() ?? retiredConfig,
@@ -832,6 +856,7 @@ export default function atelierExtension(
 			askUserBlocked: false,
 			inputRequestSequence: 0,
 			todos: enabled ? reconstructTodos(ctx) : [],
+			sessionDetails: reconstructSessionDetails(ctx),
 			requestFooterRender: noopRender,
 			extensionStatuses: [],
 		};
@@ -912,6 +937,7 @@ export default function atelierExtension(
 		const current = getActiveSession(ctx);
 		if (!enabled || !current) return;
 		current.todos = reconstructTodos(ctx);
+		current.sessionDetails = reconstructSessionDetails(ctx);
 		current.runtime.refreshUsage();
 		requestAllRenders(current);
 	});
@@ -942,8 +968,15 @@ export default function atelierExtension(
 		if (event.message.role === "custom" && event.message.customType === "subagent-slash-result") {
 			getActiveSession(ctx)?.runtime.observeSubagentMetadata(event.message.details);
 		}
+		const current = getActiveSession(ctx);
+		if (!current) return;
+		current.sessionDetails.lastActiveAt = Date.now();
+		if (event.message.role === "user") {
+			current.sessionDetails.swearCount += countSwears(event.message.content);
+			if (enabled) current.sidebar.requestRender();
+		}
 		if (event.message.role !== "assistant") return;
-		getActiveSession(ctx)?.runActivity.finishResponse(event.message.usage.output);
+		current.runActivity.finishResponse(event.message.usage.output);
 	});
 	pi.on("tool_execution_start", (event, ctx) => {
 		getActiveSession(ctx)?.runActivity.startTool(enabled ? event : { ...event, args: undefined });

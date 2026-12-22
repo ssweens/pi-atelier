@@ -213,6 +213,22 @@ describe("extension activity", () => {
 		await opening;
 	});
 
+	it("fills the swear jar from the branch and from each new user message", async () => {
+		const h = harness();
+		h.ctx.sessionManager.getBranch.mockReturnValue([
+			{ type: "message", timestamp: "2026-12-20T10:00:00.000Z", message: { role: "user", content: "damn" } },
+		]);
+		await start(h);
+		expect(renderOverlayText(h)).toMatch(/Swear jar\s+\$0\.25/);
+
+		await h.dispatch("message_end", {
+			type: "message_end",
+			message: { role: "user", content: [{ type: "text", text: "wtf is this shit" }] },
+		});
+		expect(renderOverlayText(h)).toMatch(/Swear jar\s+\$0\.75/);
+		expect(renderOverlayText(h)).toMatch(/Last active\s+Today \d\d:\d\d/);
+	});
+
 	it("coalesces a Turn-start Workspace Pulse refresh for 250ms", async () => {
 		vi.useFakeTimers();
 		const h = harness();

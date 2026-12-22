@@ -311,7 +311,9 @@ describe("extension session", () => {
 			vi.fn(),
 			() => new Map([["stale", "retired extension failed"]]),
 		);
-		expect(footer.render(120).join("\n")).toContain("retired extension failed");
+		// The visible sidebar lists statuses in its STATUS panel, so the footer leaves them out.
+		expect(footer.render(120).join("\n")).not.toContain("retired extension failed");
+		expect(renderOverlayText(h)).toContain("retired extension failed");
 		expect(renderOverlayText(h)).toContain("Retired TODO");
 		h.overlays[0]?.done.mockImplementation(() => {
 			throw new Error("overlay close failed");
@@ -657,6 +659,8 @@ describe("extension session", () => {
 	it("stops reporting retired data from a footer that outlives its own removal", async () => {
 		const h = harness();
 		await start(h);
+		// A hidden sidebar keeps statuses in the footer.
+		await command(h, "sidebar off");
 		const footer = renderFooter(
 			h.setFooter.mock.calls[0]?.[0],
 			vi.fn(),

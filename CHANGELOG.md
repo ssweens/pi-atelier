@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Show last activity and a swear jar (25¢ per swear word in your messages on the current branch) in the Activity panel, and the host address and Pi version in the Workspace panel. These replace the pi-footsie footer status.
+- Add a Status Sidebar panel: every extension status set with `ctx.ui.setStatus` gets its own wrapped row, ordered by status key. While the Sidebar shows the panel, the status rail and the preserved native footer leave the statuses out; they return to the footer when the Sidebar or the panel is hidden. Statuses the Alerts panel lists are not repeated. Existing layouts gain the panel at the end.
+
 ## 0.16.1
 
 - Refresh Git information in the background so a slow workspace inspection does not delay cancellation or the next turn.

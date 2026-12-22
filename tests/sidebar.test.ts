@@ -71,7 +71,7 @@ const state: AtelierState = {
 
 function snapshot() {
 	return buildSidebarSnapshot({
-		state: { ...state, extensionStatuses: ["tests passing"] },
+		state,
 		cwd: "/Users/example/projects/pi-atelier",
 		sessionName: "Sidebar implementation",
 		sessionFile: "/tmp/session.jsonl",
@@ -978,7 +978,34 @@ describe("sidebar snapshot and layout", () => {
 		expect(rows.slice(toolsIndex + 2)).not.toContain("—");
 	});
 
-	it("shows only sanitized warning and error extension statuses", () => {
+	it("adds last activity and the swear jar to Activity, and host and Pi version to Workspace", () => {
+		const now = new Date(2026, 11, 21, 9, 30).getTime();
+		const detailed = buildSidebarSnapshot({
+			state,
+			cwd: "/tmp/project",
+			branchEntryCount: 6,
+			activeToolCount: 8,
+			availableToolCount: 12,
+			sessionDetails: {
+				host: "studio@192.168.1.20",
+				piVersion: "1.10.0",
+				lastActiveAt: new Date(2026, 11, 21, 8, 5).getTime(),
+				swearCount: 3,
+			},
+		});
+		const rows = renderRows(detailed, { color: false, now });
+		const activity = rows.slice(rows.indexOf("ACTIVITY"), rows.indexOf("CONTEXT"));
+		expect(activity).toContainEqual(expect.stringMatching(/^Last active\s+Today 08:05$/));
+		expect(activity).toContainEqual(expect.stringMatching(/^Swear jar\s+\$0\.75$/));
+		const workspace = rows.slice(rows.indexOf("WORKSPACE"));
+		expect(workspace).toContainEqual(expect.stringMatching(/^Host\s+studio@192\.168\.1\.20$/));
+		expect(workspace).toContainEqual(expect.stringMatching(/^Pi\s+1\.10\.0$/));
+
+		const plain = renderRows(snapshot(), { color: false, now });
+		expect(plain.join("\n")).not.toMatch(/Swear jar|Last active|^Host/m);
+	});
+
+	it("lists sanitized extension statuses and moves warnings and errors to alerts", () => {
 		const statusSnapshot = buildSidebarSnapshot({
 			state: {
 				...state,
@@ -993,9 +1020,44 @@ describe("sidebar snapshot and layout", () => {
 		expect(rows).toContain("ALERTS");
 		expect(rows).toContain("▲ sync warning");
 		expect(rows).toContain("✕ index failed");
-		expect(rows).not.toContain("tests passing");
-		expect(rows).not.toContain("api ready");
+		expect(rows.slice(rows.indexOf("STATUS") + 1, rows.indexOf("STATUS") + 3)).toEqual([
+			"· tests passing",
+			"· api ready",
+		]);
+		expect(rows).not.toContain("· sync warning");
+
+		const withoutAlerts = renderRows(statusSnapshot, {
+			color: false,
+			config: {
+				...DEFAULT_CONFIG,
+				sidebarPanelLayout: DEFAULT_CONFIG.sidebarPanelLayout.map((entry) =>
+					entry.id === "alerts" ? { ...entry, visible: false } : entry,
+				),
+			},
+		});
+		expect(withoutAlerts).not.toContain("ALERTS");
+		expect(withoutAlerts).toContain("· sync warning");
+		expect(withoutAlerts).toContain("· index failed");
 		expect(rows.join("\n")).not.toContain("[31m");
+	});
+
+	it("wraps a long extension status onto aligned rows and cuts it after three", () => {
+		const statusSnapshot = buildSidebarSnapshot({
+			state: {
+				...state,
+				extensionStatuses: [Array.from({ length: 40 }, (_, index) => `w${index}`).join(" ")],
+			},
+			cwd: "/tmp/project",
+			branchEntryCount: 6,
+			activeToolCount: 8,
+			availableToolCount: 12,
+		});
+		const rows = renderRows(statusSnapshot, { color: false });
+		const start = rows.indexOf("STATUS") + 1;
+		expect(rows[start]).toMatch(/^· w0 w1 /);
+		expect(rows[start + 1]).toMatch(/^ {2}w\d+/);
+		expect(rows[start + 2]).toMatch(/^ {2}w\d+.*…$/);
+		expect(rows[start + 3]).not.toMatch(/^ {2}w\d+/);
 	});
 
 	it("suppresses routine healthy extension statuses", () => {

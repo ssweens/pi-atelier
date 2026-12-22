@@ -87,6 +87,8 @@ Open `/atelier` or press **F6** to change display settings, control the sidebar,
 - Mode, width, and visibility are session-scoped. The startup visibility preference is set in Settings.
 - The Agent panel adds a usage bar per subscription rate-limit window when the [CodexBar](https://github.com/steipete/CodexBar) CLI (`codexbar`) is on `PATH` and the current provider bills by subscription. Readings refresh after a turn, at most once a minute.
 - The Skills panel lists the loaded skill count, the estimated share of the context window used by skill definitions (characters ÷ a per-model-family ratio, not a tokenizer), and the three most recently used skills. With [pi-skill-modes](https://github.com/ssweens/pi-skill-modes) installed it also shows the active mode.
+- The Status panel lists every status another extension sets with `ctx.ui.setStatus`, one wrapped row each (three rows at most). While the Sidebar shows it, the footer leaves those statuses out; hide the Sidebar or the panel and they return to the footer. Warning and error statuses appear in Alerts instead when that panel is on.
+- The Activity panel ends with the time of the last message and a swear jar: 25¢ per swear word in your messages on the current branch. The Workspace panel ends with `host@address` (first external IPv4) and the Pi version. On a short terminal these four rows are the first to go.
 - The TODO panel supports Pi `todo` results and the optional `@juicesharp/rpiv-todo` extension. Hidden TODO results keep their full output.
 
 ### Status rail presets

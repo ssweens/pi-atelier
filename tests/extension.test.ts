@@ -313,6 +313,8 @@ describe("extension registration", () => {
 		});
 
 		await start(h);
+		// A hidden sidebar keeps statuses in the footer.
+		await command(h, "sidebar off");
 		expect(mounted).toHaveLength(1);
 		const oldFooter = mounted[0];
 		expect(oldFooter).toBeDefined();
@@ -374,7 +376,7 @@ describe("extension registration", () => {
 				expect(rendered).toContain("vendor:missing");
 
 				// Two display rows, nine segments, and three actions precede configured panels.
-				for (let index = 0; index < 14 + 11; index += 1) workspace?.handleInput("\u001b[B");
+				for (let index = 0; index < 14 + 12; index += 1) workspace?.handleInput("\u001b[B");
 				const focusedRendered = workspace?.render(120).join("\n") ?? "";
 				expect(focusedRendered).toContain("Queue title");
 				expect(focusedRendered).toContain("unavailable");
@@ -396,6 +398,7 @@ describe("extension registration", () => {
 					"agent",
 					"activity",
 					"alerts",
+					"statuses",
 					"todos",
 					"context",
 					"skills",

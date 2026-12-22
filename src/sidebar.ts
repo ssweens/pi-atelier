@@ -1,12 +1,19 @@
 import { basename } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { type Component, type OverlayHandle, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import {
+	type Component,
+	type OverlayHandle,
+	truncateToWidth,
+	visibleWidth,
+	wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG } from "./config.js";
 import { displayHomePath } from "./display-path.js";
 import { contextRole } from "./footer.js";
 import { hasCapturingOverlay } from "./image-compositor.js";
 import { formatTokens } from "./metrics.js";
 import { type AtelierPalette, createPalette, type PaletteRole, type ThemeLike } from "./palette.js";
+import { formatLastActive, formatSwearJar, type SessionDetails } from "./session-details.js";
 import {
 	EMPTY_RUN_ACTIVITY,
 	formatDuration,
@@ -41,6 +48,7 @@ export interface SidebarSnapshotInput {
 	todos?: readonly NormalizedTodo[];
 	sidebarPanels?: readonly SidebarPanelData[];
 	skillModes?: readonly string[];
+	sessionDetails?: SessionDetails;
 }
 
 export interface SidebarSnapshot extends AtelierState {
@@ -57,6 +65,8 @@ export interface SidebarSnapshot extends AtelierState {
 	sidebarPanels: readonly SidebarPanelData[];
 	/** Active pi-skill-modes modes; shown only when that extension is installed. */
 	skillModes: readonly string[];
+	/** Absent for a retired session, which reports nothing about its machine or conversation. */
+	sessionDetails?: SessionDetails;
 }
 
 function workspacePulseData(pulse: WorkspacePulseState): WorkspacePulseData | undefined {
@@ -82,6 +92,7 @@ export function buildSidebarSnapshot(input: SidebarSnapshotInput): SidebarSnapsh
 		todos: input.todos ?? [],
 		sidebarPanels: input.sidebarPanels ?? [],
 		skillModes: input.skillModes ?? [],
+		...(input.sessionDetails ? { sessionDetails: input.sessionDetails } : {}),
 	};
 }
 
@@ -455,6 +466,47 @@ function statusAlerts(snapshot: SidebarSnapshot): { role: "error" | "warning"; t
 		});
 }
 
+/** Rows one status may occupy before its tail is cut. */
+const STATUS_MAX_ROWS = 3;
+
+/**
+ * One wrapped entry per extension status; continuation rows align under the text.
+ * With `alertsShown`, statuses the ALERTS panel already lists are left out.
+ */
+function statusRows(
+	snapshot: SidebarSnapshot,
+	contentWidth: number,
+	palette: AtelierPalette,
+	alertsShown: boolean,
+): string[] {
+	const textWidth = contentWidth - 2;
+	if (textWidth <= 0) return [];
+	const rows: string[] = [];
+	for (const status of snapshot.extensionStatuses) {
+		const text = sanitizeInline(status);
+		if (!text) continue;
+		const role: PaletteRole = ERROR_STATUS.test(text)
+			? "error"
+			: WARNING_STATUS.test(text)
+				? "warning"
+				: "primary";
+		if (alertsShown && role !== "primary") continue;
+		const wrapped = wrapTextWithAnsi(text, textWidth);
+		const shown = Math.min(wrapped.length, STATUS_MAX_ROWS);
+		for (let index = 0; index < shown; index++) {
+			const line = wrapped[index] ?? "";
+			const cut = index === shown - 1 && wrapped.length > shown;
+			rows.push(
+				`${index === 0 ? palette.paint("dim", "·") : " "} ${palette.paint(
+					role,
+					cut ? truncateToWidth(`${line}…`, textWidth, "…") : line,
+				)}`,
+			);
+		}
+	}
+	return rows;
+}
+
 const TOOL_STATUS = {
 	running: { role: "working", glyph: "◐" },
 	done: { role: "ready", glyph: "✓" },
@@ -571,6 +623,7 @@ function responsePerformanceRows(
  */
 const DROP_RANK = {
 	toolName: 0,
+	sessionDetails: 3,
 	session: 4,
 	location: 5,
 	pulseDetails: 6,
@@ -586,6 +639,7 @@ const DROP_RANK = {
 	latestRecentTool: 70,
 	activeTool: 75,
 	alerts: 80,
+	statuses: 82,
 	subscription: 85,
 	todos: 90,
 	required: Number.POSITIVE_INFINITY,
@@ -660,6 +714,30 @@ function activityGroups(
 			rows: aggregate,
 			dropRank: DROP_RANK.aggregate,
 			...(summarizes ? { summarizes } : {}),
+		},
+		{
+			name: "activitySession",
+			panel,
+			rows: snapshot.sessionDetails
+				? [
+						labeledRow(
+							"Last active",
+							snapshot.sessionDetails.lastActiveAt === undefined
+								? PLACEHOLDER
+								: formatLastActive(snapshot.sessionDetails.lastActiveAt, now),
+							contentWidth,
+							palette,
+						),
+						labeledRow(
+							"Swear jar",
+							formatSwearJar(snapshot.sessionDetails.swearCount),
+							contentWidth,
+							palette,
+							snapshot.sessionDetails.swearCount > 0 ? "warning" : "muted",
+						),
+					]
+				: [],
+			dropRank: DROP_RANK.sessionDetails,
 		},
 	];
 }
@@ -804,6 +882,19 @@ export function renderSidebarLines(
 				dropRank: DROP_RANK.alerts,
 			},
 		],
+		statuses: () => [
+			{
+				name: "statuses",
+				panel: { id: "statuses", title: "STATUS", role: "accent" },
+				rows: statusRows(
+					snapshot,
+					panelWidth,
+					palette,
+					config.sidebarPanelLayout.some((entry) => entry.id === "alerts" && entry.visible),
+				),
+				dropRank: DROP_RANK.statuses,
+			},
+		],
 		todos: () => [
 			{
 				name: "todos",
@@ -877,6 +968,17 @@ export function renderSidebarLines(
 						labeledRow("Storage", snapshot.persisted ? "Saved" : "Temporary", panelWidth, palette, "muted"),
 					],
 					dropRank: DROP_RANK.session,
+				},
+				{
+					name: "workspaceHost",
+					panel,
+					rows: snapshot.sessionDetails
+						? [
+								labeledRow("Host", sanitizeInline(snapshot.sessionDetails.host), panelWidth, palette),
+								labeledRow("Pi", sanitizeInline(snapshot.sessionDetails.piVersion), panelWidth, palette),
+							]
+						: [],
+					dropRank: DROP_RANK.sessionDetails,
 				},
 			];
 		},

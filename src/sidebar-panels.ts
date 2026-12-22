@@ -43,6 +43,7 @@ export const BUILTIN_SIDEBAR_PANEL_IDS = [
 	"agent",
 	"activity",
 	"alerts",
+	"statuses",
 	"todos",
 	"context",
 	"skills",
