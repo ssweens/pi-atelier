@@ -10,6 +10,7 @@ import {
 	buildSidebarSnapshot,
 	createSidebarComponent,
 	createSidebarController,
+	renderSidebarFrame,
 	renderSidebarLines,
 } from "../src/sidebar.js";
 import { DEFAULT_SIDEBAR_WIDTH } from "../src/split-pane.js";
@@ -118,7 +119,7 @@ function activeActivity(): RunActivitySnapshot {
 function contentRows(lines: readonly string[]) {
 	return lines.map((line) => {
 		const row = stripAnsi(line).slice(2).trimEnd();
-		const title = row.match(/^╭─ [✦✧] ([A-Z]+) ─*╮$/)?.[1];
+		const title = row.match(/^╭─ [✦✧▸] ([A-Z]+) ─*╮$/)?.[1];
 		if (title) return title;
 		if (/^╰─+╯$/.test(row)) return "";
 		if (row.startsWith("│ ") && row.endsWith(" │")) return row.slice(2, -2).trimEnd();
@@ -1003,6 +1004,48 @@ describe("sidebar snapshot and layout", () => {
 
 		const plain = renderRows(snapshot(), { color: false, now });
 		expect(plain.join("\n")).not.toMatch(/Swear jar|Last active|^Host/m);
+	});
+
+	it("draws a collapsed panel as a marked summary and leaves the others expanded", () => {
+		const collapsed = (...ids: string[]) => ({ ...DEFAULT_CONFIG, collapsedSidebarPanels: ids as never });
+		const full = renderRows(snapshot(), { color: false, now: 0 });
+		const rows = renderRows(snapshot(), {
+			color: false,
+			now: 0,
+			config: collapsed("usage", "workspace", "tools", "todos"),
+		});
+		const panel = (all: string[], title: string) => {
+			const start = all.indexOf(title);
+			const next = all.findIndex((row, index) => index > start && /^[A-Z]+$/.test(row));
+			return all.slice(start + 1, next === -1 ? undefined : next).filter(Boolean);
+		};
+
+		expect(panel(rows, "USAGE")).toHaveLength(1);
+		expect(panel(rows, "USAGE")[0]).toMatch(/^↑\S+ {2}↓\S+ {2}\d+% hit {2}\$0\.479$/);
+		expect(panel(full, "USAGE").length).toBeGreaterThan(3);
+		expect(panel(rows, "WORKSPACE").length).toBeLessThan(panel(full, "WORKSPACE").length);
+		expect(panel(rows, "WORKSPACE").join("\n")).not.toMatch(/History|Storage/);
+		expect(panel(rows, "WORKSPACE")).toContainEqual(expect.stringMatching(/^Changed/));
+		expect(panel(rows, "AGENT")).toEqual(panel(full, "AGENT"));
+		// An empty panel stays hidden when collapsed.
+		expect(rows).not.toContain("TODOS");
+
+		const lines = renderSidebarLines(snapshot(), collapsed("usage"), theme, 44, 60, {
+			colorEnabled: false,
+			now: 0,
+		});
+		expect(lines.find((line) => line.includes("USAGE"))).toContain("▸ USAGE");
+		expect(lines.find((line) => line.includes("AGENT"))).toContain("✦ AGENT");
+	});
+
+	it("reports which panel each rendered line belongs to", () => {
+		const frame = renderSidebarFrame(snapshot(), DEFAULT_CONFIG, theme, 44, 60, { colorEnabled: false });
+		const agentTop = frame.lines.findIndex((line) => line.includes("AGENT"));
+		const activityTop = frame.lines.findIndex((line) => line.includes("ACTIVITY"));
+		expect(frame.panelAt[agentTop]).toBe("agent");
+		expect(frame.panelAt[activityTop - 2]).toBe("agent");
+		expect(frame.panelAt[activityTop - 1]).toBeUndefined();
+		expect(frame.panelAt[activityTop]).toBe("activity");
 	});
 
 	it("lists sanitized extension statuses and moves warnings and errors to alerts", () => {

@@ -11,7 +11,11 @@ import {
 	normalizeSegmentLayout,
 	PRODUCT_SEGMENT_ORDER,
 } from "./display.js";
-import { DEFAULT_SIDEBAR_PANEL_LAYOUT, normalizeSidebarPanelLayout } from "./sidebar-panels.js";
+import {
+	DEFAULT_SIDEBAR_PANEL_LAYOUT,
+	isSidebarPanelId,
+	normalizeSidebarPanelLayout,
+} from "./sidebar-panels.js";
 import { errorMessage, isRecord } from "./text.js";
 import type {
 	AtelierConfig,
@@ -38,6 +42,7 @@ export const DEFAULT_CONFIG: AtelierConfig = {
 	showSidebarOnStartup: true,
 	showAtelierChrome: false,
 	sidebarPanelLayout: cloneLayout(DEFAULT_SIDEBAR_PANEL_LAYOUT),
+	collapsedSidebarPanels: [],
 	completionNotifications: true,
 };
 
@@ -336,6 +341,11 @@ function applyNonDisplay(
 			if (userLayer || !USER_ONLY_KEYS.has(key)) config[key] = value;
 		} else if (key in input) warnings.push(`${key} must be boolean`);
 	}
+	if (Array.isArray(input.collapsedSidebarPanels)) {
+		// Collapsed panels follow the user's own sidebar layout, so only the User layer sets them.
+		if (userLayer)
+			config.collapsedSidebarPanels = [...new Set(input.collapsedSidebarPanels.filter(isSidebarPanelId))];
+	} else if ("collapsedSidebarPanels" in input) warnings.push("collapsedSidebarPanels must be an array");
 	for (const key of ["showSidebarAgent", "showSidebarTodos"] as const) {
 		if (key in input && typeof input[key] !== "boolean") warnings.push(`${key} must be boolean`);
 	}

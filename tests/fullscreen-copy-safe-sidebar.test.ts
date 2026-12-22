@@ -1,8 +1,10 @@
 import { ScrollView, TuiAltScreen } from "@earendil-works/pi-tui";
 import { DEFAULT_CONFIG } from "../src/config.js";
 import { describe, expect, it, vi } from "vitest";
-import { createSidebarController } from "../src/sidebar.js";
+import { buildSidebarSnapshot, createSidebarController } from "../src/sidebar.js";
 import { createSplitPaneController } from "../src/split-pane.js";
+import { createInertAtelierState } from "../src/state.js";
+import { stripAnsi } from "./helpers/render.js";
 import { stableTuiReference } from "./helpers/stable-tui-reference.js";
 
 const press = (x: number, y: number) => `\u001b[<0;${x};${y}M`;
@@ -76,6 +78,76 @@ describe("fullscreen Sidebar selection", () => {
 		expect(controller.isVisible()).toBe(false);
 
 		controller.dispose();
+	});
+
+	it("routes a left click on a panel to the panel toggle, and ignores clicks between panels", () => {
+		let deliverInput: ((data: string) => void) | undefined;
+		const terminal = {
+			columns: 120,
+			rows: 12,
+			write: vi.fn(),
+			start: vi.fn((onInput: (data: string) => void) => {
+				deliverInput = onInput;
+			}),
+			stop: vi.fn(),
+			hideCursor: vi.fn(),
+			showCursor: vi.fn(),
+		};
+		const renderer = new TuiAltScreen(terminal as never);
+		const tui = stableTuiReference(() => renderer);
+		renderer.setLayoutRoot(
+			new ScrollView({ render: () => ["alpha", "beta"], invalidate() {} }, { primary: true }),
+		);
+		renderer.start();
+		const custom = vi.fn((factory, options) => {
+			const component = factory(
+				tui,
+				{ name: "dark", fg: (_color: string, text: string) => text, bold: (text: string) => text },
+				{},
+				() => {},
+			);
+			const overlayOptions =
+				typeof options.overlayOptions === "function" ? options.overlayOptions() : options.overlayOptions;
+			options.onHandle?.(tui.showOverlay(component, overlayOptions));
+			return new Promise<void>(() => {});
+		});
+		const onTogglePanel = vi.fn();
+		const controller = createSidebarController({
+			ctx: { cwd: "/tmp/project", mode: "tui", ui: { custom } } as never,
+			getSnapshot: () =>
+				buildSidebarSnapshot({
+					state: createInertAtelierState(true),
+					cwd: "/tmp/project",
+					branchEntryCount: 0,
+					activeToolCount: 1,
+					availableToolCount: 2,
+				}),
+			getConfig: () => DEFAULT_CONFIG,
+			onTogglePanel,
+		});
+		controller.show();
+		renderer.renderNow();
+		const rows = tui.render(120).map(stripAnsi);
+		const agentRow = rows.findIndex((row) => row.includes("AGENT"));
+		const gapRow = rows.findIndex((row, index) => index > agentRow && row.slice(80).trim() === "");
+		expect(agentRow).toBeGreaterThanOrEqual(0);
+		expect(gapRow).toBeGreaterThan(agentRow);
+
+		deliverInput?.(press(100, gapRow + 1));
+		deliverInput?.(release(100, gapRow + 1));
+		expect(onTogglePanel).not.toHaveBeenCalled();
+
+		deliverInput?.(press(100, agentRow + 2));
+		deliverInput?.(release(100, agentRow + 2));
+		expect(onTogglePanel).toHaveBeenCalledExactlyOnceWith("agent");
+
+		// A click in the transcript is not the sidebar's.
+		deliverInput?.(press(3, 1));
+		deliverInput?.(release(3, 1));
+		expect(onTogglePanel).toHaveBeenCalledOnce();
+
+		controller.dispose();
+		renderer.stop();
 	});
 
 	it("copies transcript content without Sidebar text through Pi's stable TUI reference", () => {

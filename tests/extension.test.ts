@@ -174,6 +174,34 @@ describe("extension registration", () => {
 		expect(h.ctx.ui.notify).toHaveBeenLastCalledWith("Sidebar tool list collapsed", "info");
 	});
 
+	it("collapses and expands panels by command, for the session and in the user settings", async () => {
+		const h = harness();
+		await start(h);
+		await command(h, "sidebar on");
+		expect(renderOverlayText(h, 0, 44)).toContain("✦ TOOLS");
+
+		await command(h, "sidebar collapse tools");
+		expect(h.saveConfigPatch).toHaveBeenLastCalledWith(expect.stringContaining("pi-atelier.json"), {
+			collapsedSidebarPanels: ["tools"],
+		});
+		expect(renderOverlayText(h, 0, 44)).toContain("▸ TOOLS");
+
+		await command(h, "sidebar collapse all");
+		expect(renderOverlayText(h, 0, 44)).not.toContain("✦");
+
+		await command(h, "sidebar expand all");
+		expect(h.saveConfigPatch).toHaveBeenLastCalledWith(expect.stringContaining("pi-atelier.json"), {
+			collapsedSidebarPanels: [],
+		});
+		expect(renderOverlayText(h, 0, 44)).not.toContain("▸");
+
+		await command(h, "sidebar collapse nope");
+		expect(h.ctx.ui.notify).toHaveBeenLastCalledWith(
+			"Usage: /atelier sidebar collapse|expand <panel>|all",
+			"warning",
+		);
+	});
+
 	it.each(["sidebar maybe", "sidebar on extra"])("warns for invalid syntax: %s", async (args) => {
 		const h = harness();
 		await start(h);

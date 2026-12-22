@@ -267,4 +267,17 @@ describe("configuration files", () => {
 			completionNotifications: false,
 		});
 	});
+
+	it("reads collapsed sidebar panels from the user layer only, dropping unknown ids", () => {
+		expect(
+			resolveConfig({ user: { collapsedSidebarPanels: ["usage", "vendor:queue", "nope", "usage", 3] } })
+				.config.collapsedSidebarPanels,
+		).toEqual(["usage", "vendor:queue"]);
+		expect(
+			resolveConfig({ project: { collapsedSidebarPanels: ["usage"] } }).config.collapsedSidebarPanels,
+		).toEqual([]);
+		expect(resolveConfig({ user: { collapsedSidebarPanels: "usage" } }).warnings).toContain(
+			"collapsedSidebarPanels must be an array",
+		);
+	});
 });

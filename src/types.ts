@@ -83,6 +83,8 @@ export interface AtelierConfig extends DisplaySettings {
 	showSidebarOnStartup: boolean;
 	showAtelierChrome: boolean;
 	sidebarPanelLayout: SidebarPanelLayout;
+	/** Panels drawn as a one- or two-row summary. */
+	collapsedSidebarPanels: readonly SidebarPanelId[];
 	completionNotifications: boolean;
 }
 

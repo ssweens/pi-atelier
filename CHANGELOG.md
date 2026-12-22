@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+- Collapse Sidebar panels to a one- or two-row summary: click a panel in Pi's fullscreen mode, or use `/atelier sidebar collapse|expand <panel>|all`. Collapsed panels are remembered in the user settings.
+- Give Sidebar panels distinct frame colors again: Status is grey, Todos cyan, and Skills green, where all three shared Workspace's purple. Status rows use the muted grey.
 - Show last activity and a swear jar (25¢ per swear word in your messages on the current branch) in the Activity panel, and the host address and Pi version in the Workspace panel. These replace the pi-footsie footer status.
 - Add a Status Sidebar panel: every extension status set with `ctx.ui.setStatus` gets its own wrapped row, ordered by status key. While the Sidebar shows the panel, the status rail and the preserved native footer leave the statuses out; they return to the footer when the Sidebar or the panel is hidden. Statuses the Alerts panel lists are not repeated. Existing layouts gain the panel at the end.
+- Internal: update development dependencies (Pi 1.11.0, TypeScript 7.1.2, Biome 2.6.11, Node types 26.6.12) and override `semver` to 7.8.6 so `npm audit` stays clean.
 
 ## 0.16.1
 

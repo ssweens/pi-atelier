@@ -31,6 +31,7 @@ import {
 import {
 	createSidebarPanelRegistry,
 	isBuiltinSidebarPanelId,
+	isSidebarPanelId,
 	type SidebarPanelData,
 	type SidebarPanelRegistry,
 } from "../src/sidebar-panels.js";
@@ -364,6 +365,39 @@ export default function atelierExtension(
 		}
 	}
 
+	/**
+	 * Collapse or expand panels for this session and remember the choice in the user settings.
+	 * `collapsed` undefined toggles; `panelId` "all" addresses every panel in the layout.
+	 */
+	function setSidebarPanelCollapsed(
+		targetSession: ActiveSession,
+		panelId: string,
+		collapsed?: boolean,
+	): boolean {
+		const { runtime } = targetSession;
+		const config = runtime.getConfig();
+		const ids = panelId === "all" ? config.sidebarPanelLayout.map((entry) => entry.id) : [panelId];
+		if (!ids.every(isSidebarPanelId)) return false;
+		const next = new Set(config.collapsedSidebarPanels);
+		for (const id of ids) {
+			if (collapsed ?? !next.has(id)) next.add(id);
+			else next.delete(id);
+		}
+		const collapsedSidebarPanels = [...next];
+		runtime.setConfig({ ...config, collapsedSidebarPanels });
+		targetSession.sidebar.requestRender();
+		void lifecycleGuardedSavePatch(targetSession)(userConfigPath(), { collapsedSidebarPanels }).catch(
+			(error: unknown) => {
+				if (activeSession !== targetSession) return;
+				targetSession.ctx.ui.notify(
+					`Sidebar panel state changed for this session but could not be saved: ${errorMessage(error)}`,
+					"warning",
+				);
+			},
+		);
+		return true;
+	}
+
 	function completionNotification(session: ActiveSession): CompletionNotification {
 		const sessionName = session.ctx.sessionManager.getSessionName();
 		const { completedCount, failedCount } = session.runActivity.getSnapshot();
@@ -686,6 +720,16 @@ export default function atelierExtension(
 						);
 					return;
 				}
+				if (sidebarAction === "collapse" || sidebarAction === "expand") {
+					const [panelId, ...panelExtra] = extra;
+					if (
+						panelId === undefined ||
+						panelExtra.length > 0 ||
+						!setSidebarPanelCollapsed(current, panelId, sidebarAction === "collapse")
+					)
+						usage(ctx, "sidebar collapse|expand <panel>|all");
+					return;
+				}
 				if (
 					extra.length > 0 ||
 					(!isOnOff(sidebarAction) && sidebarAction !== "auto" && sidebarAction !== "manual")
@@ -831,6 +875,10 @@ export default function atelierExtension(
 			getConfig: () => (isPublished() ? runtime.getConfig() : config),
 			colorEnabled: isColorEnabled(),
 			shouldAnimate: () => enabled && isPublished() && runActivity.isRunning(),
+			onTogglePanel: (panelId) => {
+				const current = activeSession;
+				if (enabled && current?.token === token) setSidebarPanelCollapsed(current, panelId);
+			},
 			onWarning: (message) => ctx.ui.notify(message, "warning"),
 			onError: (error) => ctx.ui.notify(`Pi Atelier sidebar failed: ${errorMessage(error)}`, "error"),
 		});

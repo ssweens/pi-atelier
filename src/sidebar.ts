@@ -3,6 +3,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
 	type Component,
 	type OverlayHandle,
+	type TuiMouseEvent,
 	truncateToWidth,
 	visibleWidth,
 	wrapTextWithAnsi,
@@ -101,7 +102,8 @@ const LABEL_COLUMN_WIDTH = 12;
 /** The AGENT jewel alternates once per animation tick while the agent works. */
 const SIDEBAR_ANIMATION_INTERVAL_MS = 1_000;
 
-type Jewel = "✦" | "✧";
+/** `▸` marks a collapsed panel. */
+type Jewel = "✦" | "✧" | "▸";
 
 /** Text, or the placeholder (painted dim) when there is none. */
 function valueRow(value: string | undefined, palette: AtelierPalette, role: PaletteRole): string {
@@ -433,6 +435,14 @@ const TODO_CHECK = {
 	pending: { role: "dim", glyph: "○" },
 } as const satisfies Record<NormalizedTodo["status"], { role: PaletteRole; glyph: string }>;
 
+function todoRow(todo: NormalizedTodo, palette: AtelierPalette): string {
+	const check = TODO_CHECK[todo.status];
+	return `${palette.paint(check.role, check.glyph)} ${palette.paint("accent", `#${todo.id}`)} ${palette.paint(
+		todo.status === "completed" ? "dim" : "primary",
+		sanitizeInline(todo.text),
+	)}`;
+}
+
 function todosRows(snapshot: SidebarSnapshot, palette: AtelierPalette): string[] {
 	const todos = snapshot.todos;
 	if (todos.length === 0) return [];
@@ -441,14 +451,7 @@ function todosRows(snapshot: SidebarSnapshot, palette: AtelierPalette): string[]
 		snapshot.runActivity.phase === "running" ? todos.filter((todo) => todo.status === "in_progress") : todos;
 	return [
 		palette.paint("muted", `${done}/${todos.length}`),
-		...visible.map((todo) => {
-			const check = TODO_CHECK[todo.status];
-			const textRole = todo.status === "completed" ? "dim" : "primary";
-			return `${palette.paint(check.role, check.glyph)} ${palette.paint("accent", `#${todo.id}`)} ${palette.paint(
-				textRole,
-				sanitizeInline(todo.text),
-			)}`;
-		}),
+		...visible.map((todo) => todoRow(todo, palette)),
 	];
 }
 
@@ -489,8 +492,8 @@ function statusRows(
 			? "error"
 			: WARNING_STATUS.test(text)
 				? "warning"
-				: "primary";
-		if (alertsShown && role !== "primary") continue;
+				: "muted";
+		if (alertsShown && role !== "muted") continue;
 		const wrapped = wrapTextWithAnsi(text, textWidth);
 		const shown = Math.min(wrapped.length, STATUS_MAX_ROWS);
 		for (let index = 0; index < shown; index++) {
@@ -790,18 +793,23 @@ function composeGroups(groups: readonly SidebarGroup[], height: number): Sidebar
 	return withoutRedundantSummaries(candidate);
 }
 
+/** Rendered rows, and for each row the panel whose frame it belongs to (spacers belong to none). */
 function renderGroups(
 	groups: readonly SidebarGroup[],
 	width: number,
 	palette: AtelierPalette,
 	theme: ThemeLike,
-): string[] {
+): { rows: string[]; panelIds: (string | undefined)[] } {
 	const rendered: string[] = [];
+	const panelIds: (string | undefined)[] = [];
 	let index = 0;
 	while (index < groups.length) {
 		const group = groups[index];
 		if (!group?.panel) {
-			rendered.push(...(group?.rows ?? []));
+			for (const row of group?.rows ?? []) {
+				rendered.push(row);
+				panelIds.push(undefined);
+			}
 			index += 1;
 			continue;
 		}
@@ -811,9 +819,13 @@ function renderGroups(
 			rows.push(...(groups[index]?.rows ?? []));
 			index += 1;
 		}
-		rendered.push(...panelRows(panel.title, rows, width, palette, theme, panel.role, panel.jewel ?? "✦"));
+		const box = panelRows(panel.title, rows, width, palette, theme, panel.role, panel.jewel ?? "✦");
+		for (const [boxIndex, row] of box.entries()) {
+			rendered.push(row);
+			panelIds.push(boxIndex < box.length - 1 ? panel.id : undefined);
+		}
 	}
-	return rendered;
+	return { rows: rendered, panelIds };
 }
 
 export interface SidebarRenderOptions {
@@ -823,18 +835,35 @@ export interface SidebarRenderOptions {
 	chartGraphics?: SubagentCostChartGraphics;
 }
 
+export interface SidebarFrame {
+	lines: string[];
+	/** The panel drawn on each line, by line index; undefined between panels. */
+	panelAt: readonly (string | undefined)[];
+}
+
 export function renderSidebarLines(
 	snapshot: SidebarSnapshot,
 	config: AtelierConfig,
 	theme: ThemeLike,
 	width: number,
 	height: number,
-	{ colorEnabled = true, now = Date.now(), resizing = false, chartGraphics = {} }: SidebarRenderOptions = {},
+	options: SidebarRenderOptions = {},
 ): string[] {
+	return renderSidebarFrame(snapshot, config, theme, width, height, options).lines;
+}
+
+export function renderSidebarFrame(
+	snapshot: SidebarSnapshot,
+	config: AtelierConfig,
+	theme: ThemeLike,
+	width: number,
+	height: number,
+	{ colorEnabled = true, now = Date.now(), resizing = false, chartGraphics = {} }: SidebarRenderOptions = {},
+): SidebarFrame {
 	const palette = createPalette(theme, colorEnabled);
 	const safeWidth = Math.max(0, Math.trunc(width));
 	const safeHeight = Math.max(0, Math.trunc(height));
-	if (safeWidth <= 0 || safeHeight <= 0) return [];
+	if (safeWidth <= 0 || safeHeight <= 0) return { lines: [], panelAt: [] };
 	const contentWidth = safeWidth - 2;
 	const panelWidth = Math.max(0, contentWidth - 4);
 	const alerts = statusAlerts(snapshot);
@@ -885,20 +914,15 @@ export function renderSidebarLines(
 		statuses: () => [
 			{
 				name: "statuses",
-				panel: { id: "statuses", title: "STATUS", role: "accent" },
-				rows: statusRows(
-					snapshot,
-					panelWidth,
-					palette,
-					config.sidebarPanelLayout.some((entry) => entry.id === "alerts" && entry.visible),
-				),
+				panel: { id: "statuses", title: "STATUS", role: "muted" },
+				rows: statusRows(snapshot, panelWidth, palette, alertsShown),
 				dropRank: DROP_RANK.statuses,
 			},
 		],
 		todos: () => [
 			{
 				name: "todos",
-				panel: { id: "todos", title: "TODOS", role: "accent" },
+				panel: { id: "todos", title: "TODOS", role: "cache" },
 				rows: todosRows(snapshot, palette),
 				dropRank: DROP_RANK.todos,
 			},
@@ -916,7 +940,7 @@ export function renderSidebarLines(
 			},
 		],
 		skills: () => {
-			const panel = { id: "skills", title: "SKILLS", role: "accent" } as const;
+			const panel = { id: "skills", title: "SKILLS", role: "chartGreen" } as const;
 			const { core, recent } = skillsRows(snapshot, panelWidth, palette);
 			return [
 				{ name: "skills", panel, rows: core, dropRank: DROP_RANK.skills },
@@ -1026,6 +1050,114 @@ export function renderSidebarLines(
 		},
 	};
 
+	const alertsShown = config.sidebarPanelLayout.some((entry) => entry.id === "alerts" && entry.visible);
+	const groupRows = (groups: readonly SidebarGroup[], name: string): string[] =>
+		groups.filter((group) => group.name === name).flatMap((group) => group.rows);
+	/** The one or two rows a collapsed panel keeps; given the panel's expanded groups. */
+	const collapsedPanels: Record<BuiltinSidebarPanelId, (groups: readonly SidebarGroup[]) => string[]> = {
+		agent: () => [
+			labeledRow(
+				snapshot.activity === "working" ? "◆ Working" : "● Ready",
+				snapshot.modelId ? sanitizeInline(snapshot.modelId) || PLACEHOLDER : PLACEHOLDER,
+				panelWidth,
+				palette,
+				"primary",
+				snapshot.activity,
+			),
+		],
+		activity: () => {
+			if (snapshot.runActivity.phase !== "idle")
+				return [runSummaryRow(snapshot.runActivity, panelWidth, palette, now)];
+			const lastActiveAt = snapshot.sessionDetails?.lastActiveAt;
+			return [
+				labeledRow(
+					"Last active",
+					lastActiveAt === undefined ? PLACEHOLDER : formatLastActive(lastActiveAt, now),
+					panelWidth,
+					palette,
+					lastActiveAt === undefined ? "dim" : "primary",
+				),
+			];
+		},
+		alerts: (groups) => [
+			...groupRows(groups, "alerts").slice(0, 1),
+			...(alerts.length > 1 ? [palette.paint("dim", `+${alerts.length - 1} more`)] : []),
+		],
+		statuses: () => {
+			const count =
+				snapshot.extensionStatuses.map(sanitizeInline).filter(Boolean).length -
+				(alertsShown ? alerts.length : 0);
+			return count > 0 ? [palette.paint("muted", `${count} ${count === 1 ? "status" : "statuses"}`)] : [];
+		},
+		todos: () => {
+			const { todos } = snapshot;
+			const done = todos.filter((todo) => todo.status === "completed").length;
+			const current =
+				todos.find((todo) => todo.status === "in_progress") ??
+				todos.find((todo) => todo.status === "pending");
+			return [
+				palette.paint("muted", `${done}/${todos.length}`),
+				...(current ? [todoRow(current, palette)] : []),
+			];
+		},
+		context: (groups) => groupRows(groups, "context").slice(0, 1),
+		skills: (groups) => {
+			const core = groupRows(groups, "skills");
+			return core.slice(snapshot.skills?.modesInstalled ? 1 : 0).slice(0, 1);
+		},
+		workspace: (groups) => groupRows(groups, "workspaceCore"),
+		usage: () => {
+			const { metrics } = snapshot;
+			const parts: string[] = [];
+			if (metrics.usageAvailable) {
+				parts.push(
+					palette.paint("input", `↑${formatUsageTokens(metrics.input)}`),
+					palette.paint("output", `↓${formatUsageTokens(metrics.output)}`),
+				);
+				if (metrics.cacheHitPercent !== undefined)
+					parts.push(palette.paint("cache", `${Math.round(metrics.cacheHitPercent)}% hit`));
+			}
+			if (metrics.costAvailable)
+				parts.push(
+					palette.paint("primary", `$${Math.max(0, metrics.cost).toFixed(config.currencyDecimals)}`),
+				);
+			return [parts.join("  ")];
+		},
+		subagents: () => {
+			const runs = snapshot.subagentUsage?.runs ?? [];
+			const cost = runs.reduce((total, run) => total + run.cost, 0);
+			return [
+				labeledRow(
+					`${runs.length} ${runs.length === 1 ? "run" : "runs"}`,
+					`$${cost.toFixed(config.currencyDecimals)}`,
+					panelWidth,
+					palette,
+				),
+			];
+		},
+		tools: (groups) => groupRows(groups, "toolsStatus"),
+	};
+	const collapsedIds = new Set<string>(config.collapsedSidebarPanels);
+	/** A panel with nothing to show stays hidden whether or not it is collapsed. */
+	const panelGroups = (
+		id: string,
+		groups: SidebarGroup[],
+		collapse: (groups: readonly SidebarGroup[]) => string[],
+	): SidebarGroup[] => {
+		const shown = groups.filter((group) => group.rows.length > 0);
+		const panel = shown[0]?.panel;
+		if (!collapsedIds.has(id) || !panel) return groups;
+		const rows = collapse(groups).filter(Boolean);
+		return [
+			{
+				name: `collapsed:${id}`,
+				panel: { ...panel, jewel: "▸" },
+				rows: rows.length > 0 ? rows : (shown[0]?.rows.slice(0, 1) ?? []),
+				dropRank: Math.max(...shown.map((group) => group.dropRank)),
+			},
+		];
+	};
+
 	// The user-owned layout is the only source of top-to-bottom order, and only
 	// visible panels are built. Saved contributed panels without a current
 	// registration stay in the layout, so Settings can still list them as unavailable.
@@ -1044,7 +1176,7 @@ export function renderSidebarLines(
 		if (!entry.visible) continue;
 		if (isBuiltinSidebarPanelId(entry.id)) {
 			availableVisible = true;
-			ordered.push(...builtinPanels[entry.id]());
+			ordered.push(...panelGroups(entry.id, builtinPanels[entry.id](), collapsedPanels[entry.id]));
 			continue;
 		}
 		const panel = contributed.get(entry.id);
@@ -1065,12 +1197,24 @@ export function renderSidebarLines(
 			: panel.rows
 					.filter((row) => row.text)
 					.map((row) => palette.paint(row.role ?? panel.role ?? "primary", row.text));
-		ordered.push({
-			name: `contributed:${panel.id}`,
-			panel: { id: panel.id, title: (panel.title || panel.id).toUpperCase(), role: panel.role ?? "accent" },
-			rows: rows.length > 0 ? rows : [palette.paint("dim", "No data")],
-			dropRank: DROP_RANK.contributed,
-		});
+		ordered.push(
+			...panelGroups(
+				panel.id,
+				[
+					{
+						name: `contributed:${panel.id}`,
+						panel: {
+							id: panel.id,
+							title: (panel.title || panel.id).toUpperCase(),
+							role: panel.role ?? "accent",
+						},
+						rows: rows.length > 0 ? rows : [palette.paint("dim", "No data")],
+						dropRank: DROP_RANK.contributed,
+					},
+				],
+				(groups) => groups.flatMap((group) => group.rows).slice(0, 1),
+			),
+		);
 	}
 	if (!availableVisible) {
 		ordered.push({
@@ -1080,13 +1224,11 @@ export function renderSidebarLines(
 			dropRank: DROP_RANK.required,
 		});
 	}
-	return renderDock(
-		renderGroups(composeGroups(ordered, safeHeight), contentWidth, palette, theme),
-		safeWidth,
-		safeHeight,
-		palette,
-		resizing,
-	);
+	const { rows, panelIds } = renderGroups(composeGroups(ordered, safeHeight), contentWidth, palette, theme);
+	return {
+		lines: renderDock(rows, safeWidth, safeHeight, palette, resizing),
+		panelAt: panelIds.slice(0, safeHeight),
+	};
 }
 
 export interface SidebarComponentOptions {
@@ -1095,6 +1237,8 @@ export interface SidebarComponentOptions {
 	getHeight(): number;
 	isResizing?(): boolean;
 	canRenderImages?(): boolean;
+	/** Called with the panel under a left click. */
+	onTogglePanel?(panelId: string): void;
 	theme: ThemeLike;
 	colorEnabled?: boolean;
 }
@@ -1120,21 +1264,46 @@ function renderSidebarError(error: unknown, width: number, height: number, resiz
 
 export function createSidebarComponent(options: SidebarComponentOptions): Component {
 	const imageOwner = {};
+	let panelAt: readonly (string | undefined)[] = [];
+	const { onTogglePanel } = options;
 	return {
+		// Fullscreen Pi only turns a release into a click for the component that handled the press.
+		...(onTogglePanel
+			? {
+					handleMouse(event: TuiMouseEvent) {
+						if (event.button !== "left" || (event.type !== "press" && event.type !== "click"))
+							return undefined;
+						const panelId = panelAt[event.y];
+						if (panelId === undefined) return undefined;
+						if (event.type === "click") onTogglePanel(panelId);
+						return { handled: true, render: event.type === "click" };
+					},
+				}
+			: {}),
 		render(width) {
 			const height = options.getHeight();
 			let resizing = false;
 			try {
 				resizing = options.isResizing?.() ?? false;
-				return renderSidebarLines(options.getSnapshot(), options.getConfig(), options.theme, width, height, {
-					colorEnabled: options.colorEnabled ?? true,
-					resizing,
-					chartGraphics: {
-						imageOwner: options.canRenderImages ? imageOwner : undefined,
-						suspendPlot: options.canRenderImages?.() === false,
+				const frame = renderSidebarFrame(
+					options.getSnapshot(),
+					options.getConfig(),
+					options.theme,
+					width,
+					height,
+					{
+						colorEnabled: options.colorEnabled ?? true,
+						resizing,
+						chartGraphics: {
+							imageOwner: options.canRenderImages ? imageOwner : undefined,
+							suspendPlot: options.canRenderImages?.() === false,
+						},
 					},
-				});
+				);
+				panelAt = frame.panelAt;
+				return frame.lines;
 			} catch (error) {
+				panelAt = [];
 				return renderSidebarError(error, width, height, resizing);
 			}
 		},
@@ -1161,6 +1330,7 @@ export interface SidebarControllerOptions {
 	getConfig(): AtelierConfig;
 	colorEnabled?: boolean;
 	shouldAnimate?(): boolean;
+	onTogglePanel?(panelId: string): void;
 	onWarning?(message: string): void;
 	onError?(error: unknown): void;
 }
@@ -1342,6 +1512,7 @@ export function createSidebarController(options: SidebarControllerOptions): Side
 						getHeight: () => tui.terminal.rows,
 						isResizing: split.isResizing,
 						canRenderImages: () => !hasCapturingOverlay(tui),
+						...(options.onTogglePanel ? { onTogglePanel: options.onTogglePanel } : {}),
 						theme,
 						...(options.colorEnabled === undefined ? {} : { colorEnabled: options.colorEnabled }),
 					});
