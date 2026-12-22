@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 - Collapse Sidebar panels to a one- or two-row summary: click a panel in Pi's fullscreen mode, or use `/atelier sidebar collapse|expand <panel>|all`. Collapsed panels are remembered in the user settings.
 - Give Sidebar panels distinct frame colors again: Status is grey, Todos cyan, and Skills green, where all three shared Workspace's purple. Status rows use the muted grey.
