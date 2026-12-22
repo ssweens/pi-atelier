@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.16.1
+
+- Refresh Git information in the background so a slow workspace inspection does not delay cancellation or the next turn.
 
 - Fix Pi suspending at startup (no keystrokes reach the terminal) when CodexBar is installed: the CodexBar CLI starts an interactive login shell, which took the terminal's foreground from Pi. Atelier now runs `codexbar` detached, in its own session with no controlling terminal.
 - Show subscription plan usage in the Agent box: one progress bar per rate-limit window (used share and time until reset), read from the [CodexBar](https://github.com/steipete/CodexBar) CLI when it is installed and the current provider bills by subscription.

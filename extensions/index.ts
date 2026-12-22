@@ -983,11 +983,12 @@ export default function atelierExtension(
 			current.completionNotifier.turnSettled(completionNotification(current));
 		}
 	});
-	pi.on("turn_end", async (_event, ctx) => {
+	pi.on("turn_end", (_event, ctx) => {
 		const current = getActiveSession(ctx);
 		if (!current) return;
 		current.runtime.refreshUsage();
-		await current.runtime.flushWorkspacePulseRefresh();
+		// Git only updates the sidebar; it must not hold up turn settlement.
+		current.runtime.scheduleWorkspacePulseRefresh();
 	});
 	const refreshUsage = (_event: unknown, ctx: ExtensionContext): void =>
 		getActiveSession(ctx)?.runtime.refreshUsage();

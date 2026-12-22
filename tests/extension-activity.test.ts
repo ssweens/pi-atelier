@@ -36,8 +36,30 @@ describe("extension activity", () => {
 
 		h.ctx.isProjectTrusted.mockReturnValue(true);
 		await h.dispatch("turn_end", { type: "turn_end" });
+		await vi.advanceTimersByTimeAsync(250);
 
 		expect(h.pi.exec).toHaveBeenCalledOnce();
+	});
+
+	it("finishes turn_end while an existing Git inspection is still pending", async () => {
+		vi.useFakeTimers();
+		const discovery = deferred<ReturnType<typeof execResult>>();
+		const h = harness();
+		queueWorkspacePulseInspection(h, discovery.promise);
+		await start(h);
+
+		let finished = false;
+		const turn = Promise.resolve(h.dispatch("turn_end", { type: "turn_end" })).then(() => {
+			finished = true;
+		});
+		try {
+			await settleMicrotasks();
+			expect(finished).toBe(true);
+			expect(h.pi.exec).toHaveBeenCalledOnce();
+		} finally {
+			discovery.resolve(execResult("true\n/tmp/project\n"));
+			await turn;
+		}
 	});
 
 	it("stops an in-flight Workspace Pulse inspection when project trust is revoked", async () => {
@@ -205,7 +227,7 @@ describe("extension activity", () => {
 		expect(h.pi.exec).toHaveBeenCalledTimes(inspectionsAfterStart + 1);
 	});
 
-	it("flushes a fresh Workspace Pulse at Turn end without leaving a scheduled duplicate", async () => {
+	it("coalesces turn start and end into one background Workspace Pulse refresh", async () => {
 		vi.useFakeTimers();
 		const h = harness();
 		h.ctx.isProjectTrusted.mockReturnValue(true);
@@ -214,7 +236,7 @@ describe("extension activity", () => {
 
 		await h.dispatch("turn_start", { type: "turn_start", turnIndex: 0 });
 		await h.dispatch("turn_end", { type: "turn_end" });
-		expect(h.pi.exec).toHaveBeenCalledTimes(inspectionsAfterStart + 1);
+		expect(h.pi.exec).toHaveBeenCalledTimes(inspectionsAfterStart);
 
 		await vi.advanceTimersByTimeAsync(1_000);
 		expect(h.pi.exec).toHaveBeenCalledTimes(inspectionsAfterStart + 1);
