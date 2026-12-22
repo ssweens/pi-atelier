@@ -1064,10 +1064,10 @@ describe("sidebar snapshot and layout", () => {
 		expect(rows).toContain("▲ sync warning");
 		expect(rows).toContain("✕ index failed");
 		expect(rows.slice(rows.indexOf("STATUS") + 1, rows.indexOf("STATUS") + 3)).toEqual([
-			"· tests passing",
-			"· api ready",
+			"tests passing",
+			"api ready",
 		]);
-		expect(rows).not.toContain("· sync warning");
+		expect(rows).not.toContain("sync warning");
 
 		const withoutAlerts = renderRows(statusSnapshot, {
 			color: false,
@@ -1079,8 +1079,8 @@ describe("sidebar snapshot and layout", () => {
 			},
 		});
 		expect(withoutAlerts).not.toContain("ALERTS");
-		expect(withoutAlerts).toContain("· sync warning");
-		expect(withoutAlerts).toContain("· index failed");
+		expect(withoutAlerts).toContain("sync warning");
+		expect(withoutAlerts).toContain("index failed");
 		expect(rows.join("\n")).not.toContain("[31m");
 	});
 
@@ -1097,7 +1097,7 @@ describe("sidebar snapshot and layout", () => {
 		});
 		const rows = renderRows(statusSnapshot, { color: false });
 		const start = rows.indexOf("STATUS") + 1;
-		expect(rows[start]).toMatch(/^· w0 w1 /);
+		expect(rows[start]).toMatch(/^w0 w1 /);
 		expect(rows[start + 1]).toMatch(/^ {2}w\d+/);
 		expect(rows[start + 2]).toMatch(/^ {2}w\d+.*…$/);
 		expect(rows[start + 3]).not.toMatch(/^ {2}w\d+/);

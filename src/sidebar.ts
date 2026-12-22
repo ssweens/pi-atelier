@@ -473,7 +473,7 @@ function statusAlerts(snapshot: SidebarSnapshot): { role: "error" | "warning"; t
 const STATUS_MAX_ROWS = 3;
 
 /**
- * One wrapped entry per extension status; continuation rows align under the text.
+ * One wrapped entry per extension status; continuation rows are indented.
  * With `alertsShown`, statuses the ALERTS panel already lists are left out.
  */
 function statusRows(
@@ -500,7 +500,7 @@ function statusRows(
 			const line = wrapped[index] ?? "";
 			const cut = index === shown - 1 && wrapped.length > shown;
 			rows.push(
-				`${index === 0 ? palette.paint("dim", "·") : " "} ${palette.paint(
+				`${index === 0 ? "" : "  "}${palette.paint(
 					role,
 					cut ? truncateToWidth(`${line}…`, textWidth, "…") : line,
 				)}`,
@@ -914,7 +914,7 @@ export function renderSidebarFrame(
 		statuses: () => [
 			{
 				name: "statuses",
-				panel: { id: "statuses", title: "STATUS", role: "muted" },
+				panel: { id: "statuses", title: "STATUS", role: "input" },
 				rows: statusRows(snapshot, panelWidth, palette, alertsShown),
 				dropRank: DROP_RANK.statuses,
 			},

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.1
+
+- Drop the bullets from Status panel rows; wrapped lines are indented instead. The Status frame is blue rather than grey.
+
 ## 0.17.0
 
 - Collapse Sidebar panels to a one- or two-row summary: click a panel in Pi's fullscreen mode, or use `/atelier sidebar collapse|expand <panel>|all`. Collapsed panels are remembered in the user settings.
