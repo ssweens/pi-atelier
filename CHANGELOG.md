@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.2
+
+- Leave the pi-skill-modes status out of the Status panel while the Skills panel shows the active mode. It still appears there when Skills is hidden or has no Mode row, and in the footer when the Sidebar is hidden.
+
 ## 0.17.1
 
 - Drop the bullets from Status panel rows; wrapped lines are indented instead. The Status frame is blue rather than grey.

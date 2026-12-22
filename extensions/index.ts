@@ -113,7 +113,10 @@ interface ActiveSession {
 	todos: NormalizedTodo[];
 	sessionDetails: SessionDetails;
 	requestFooterRender: () => void;
+	/** Every extension status, for the footer. */
 	extensionStatuses: readonly string[];
+	/** The statuses the Status panel lists: all but those another panel already shows. */
+	sidebarStatuses: readonly string[];
 }
 
 interface LifecycleToken {
@@ -189,22 +192,41 @@ export default function atelierExtension(
 		};
 	}
 
-	function updateExtensionStatuses(targetSession: ActiveSession, next: readonly string[]): void {
-		if (activeSession !== targetSession) return;
-		const current = targetSession.extensionStatuses;
-		if (next.length === current.length && next.every((status, index) => status === current[index])) return;
-		targetSession.extensionStatuses = [...next];
+	/** The Skills panel is hidden while no skills are loaded, and has a Mode row only with pi-skill-modes. */
+	const skillsPanelShowsMode = (skills: AtelierState["skills"]): boolean =>
+		skills !== undefined && skills.loaded > 0 && skills.modesInstalled;
+	/** pi-skill-modes' status key; the Skills panel already shows the active mode. */
+	const SKILL_MODES_STATUS_KEY = "skill-modes";
+	const sameTexts = (left: readonly string[], right: readonly string[]): boolean =>
+		left.length === right.length && left.every((text, index) => text === right[index]);
+
+	/** Records the statuses ordered by key, so rows keep their place when one is cleared and set again. */
+	function updateExtensionStatuses(
+		targetSession: ActiveSession,
+		statuses: ReadonlyMap<string, string>,
+	): readonly string[] {
+		if (activeSession !== targetSession) return targetSession.extensionStatuses;
+		const { runtime } = targetSession;
+		const modeInSkillsPanel =
+			skillsPanelShowsMode(runtime.getState().skills) &&
+			runtime.getConfig().sidebarPanelLayout.some((entry) => entry.id === "skills" && entry.visible);
+		const all: string[] = [];
+		const sidebar: string[] = [];
+		for (const [key, text] of Array.from(statuses.entries()).sort(([left], [right]) =>
+			left.localeCompare(right),
+		)) {
+			all.push(text);
+			if (!modeInSkillsPanel || key !== SKILL_MODES_STATUS_KEY) sidebar.push(text);
+		}
+		if (sameTexts(all, targetSession.extensionStatuses) && sameTexts(sidebar, targetSession.sidebarStatuses))
+			return targetSession.extensionStatuses;
+		targetSession.extensionStatuses = all;
+		targetSession.sidebarStatuses = sidebar;
 		targetSession.sidebar.requestRender();
+		return all;
 	}
 
 	const NO_STATUSES: readonly string[] = [];
-
-	/** Texts ordered by status key, so rows keep their place when an extension clears and re-sets one. */
-	function sortedStatusTexts(statuses: ReadonlyMap<string, string>): string[] {
-		return Array.from(statuses.entries())
-			.sort(([left], [right]) => left.localeCompare(right))
-			.map(([, text]) => text);
-	}
 
 	/** The sidebar STATUS panel lists the statuses, so the footer leaves them out. */
 	function statusesShownInSidebar(targetSession: ActiveSession): boolean {
@@ -233,7 +255,7 @@ export default function atelierExtension(
 		const state = runtime.getState();
 		const branch = ctx.sessionManager.getBranch();
 		return buildSidebarSnapshot({
-			state: { ...state, extensionStatuses: targetSession.extensionStatuses },
+			state: { ...state, extensionStatuses: targetSession.sidebarStatuses },
 			cwd: ctx.cwd,
 			...(sessionName ? { sessionName } : {}),
 			...(sessionFile ? { sessionFile } : {}),
@@ -291,6 +313,7 @@ export default function atelierExtension(
 	function disposeSession(session: ActiveSession, options: { clearFooter?: boolean } = {}): void {
 		session.todos = [];
 		session.extensionStatuses = [];
+		session.sidebarStatuses = [];
 		session.askUserBlocked = false;
 		session.inputRequestSequence = 0;
 		session.requestFooterRender = noopRender;
@@ -542,8 +565,7 @@ export default function atelierExtension(
 					if (sessionName) line += ` • ${sessionName}`;
 					const dimLine = theme.fg("dim", sanitizeInline(line));
 					const rows = [truncateToWidth(dimLine, width, theme.fg("dim", "..."))];
-					const statuses = sortedStatusTexts(footerData.getExtensionStatuses());
-					updateExtensionStatuses(currentSession, statuses);
+					const statuses = updateExtensionStatuses(currentSession, footerData.getExtensionStatuses());
 					if (statuses.length > 0 && !statusesShownInSidebar(currentSession)) {
 						const statusLine = statuses
 							.map((text) =>
@@ -610,7 +632,7 @@ export default function atelierExtension(
 					const currentSession = getCurrentSession();
 					if (!currentSession) return retiredState;
 					const branch = footerData.getGitBranch();
-					updateExtensionStatuses(currentSession, sortedStatusTexts(footerData.getExtensionStatuses()));
+					updateExtensionStatuses(currentSession, footerData.getExtensionStatuses());
 					const performance = currentSession.runActivity.getSnapshot().performance;
 					return {
 						...currentSession.runtime.getState(),
@@ -753,7 +775,7 @@ export default function atelierExtension(
 				current.completionNotifier.reset();
 				current.todos = [];
 				current.sidebar.hide();
-				updateExtensionStatuses(current, []);
+				updateExtensionStatuses(current, new Map());
 				clearFooter(current, true);
 				ctx.ui.notify("Pi Atelier disabled", "info");
 			},
@@ -907,6 +929,7 @@ export default function atelierExtension(
 			sessionDetails: reconstructSessionDetails(ctx),
 			requestFooterRender: noopRender,
 			extensionStatuses: [],
+			sidebarStatuses: [],
 		};
 	}
 

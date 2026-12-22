@@ -656,6 +656,35 @@ describe("extension session", () => {
 		expect(requestRender).not.toHaveBeenCalled();
 	});
 
+	it("leaves the pi-skill-modes status to the Skills panel, and to the footer when the sidebar is hidden", async () => {
+		const statuses = () =>
+			new Map([
+				["skill-modes", "mode: direct"],
+				["sync", "sync idle"],
+			]);
+		const h = harness();
+		h.pi.getCommands.mockReturnValue([
+			{ name: "modes", source: "extension", sourceInfo: { path: "/git/pi-skill-modes/src/index.ts" } },
+			{ name: "skill:landit", source: "skill", sourceInfo: { path: "/skills/landit" } },
+		]);
+		await start(h);
+		renderFooter(h.setFooter.mock.calls[0]?.[0], vi.fn(), statuses);
+		const sidebar = renderOverlayText(h);
+		expect(sidebar).toContain("sync idle");
+		expect(sidebar).not.toContain("mode: direct");
+		expect(sidebar).toMatch(/Mode\s+None/);
+
+		await command(h, "sidebar off");
+		const footer = renderFooter(h.setFooter.mock.calls[0]?.[0], vi.fn(), statuses);
+		expect(footer.render(120).join("\n")).toContain("mode: direct sync idle");
+
+		// Without pi-skill-modes' commands the Skills panel has no Mode row, so the status stays listed.
+		const plain = harness();
+		await start(plain);
+		renderFooter(plain.setFooter.mock.calls[0]?.[0], vi.fn(), statuses);
+		expect(renderOverlayText(plain)).toContain("mode: direct");
+	});
+
 	it("stops reporting retired data from a footer that outlives its own removal", async () => {
 		const h = harness();
 		await start(h);
